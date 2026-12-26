@@ -39,14 +39,13 @@ _matern_scale(k::TransformedKernel{<:NativeMaternKernel, <:ScaleTransform}) = on
 function _matern_scale(k::TransformedKernel{<:NativeMaternKernel, <:ARDTransform})
     length(k.transform.v) == 1 || throw(
         ArgumentError(
-            "Analytic radial Matérn derivatives and integrals are supported only in 1D; " *
-                "use an explicit KernelTensorProduct for a separable model",
+            "Scalar Matérn derivatives and interval integrals require a one-element ARD scale",
         )
     )
     return only(k.transform.v)
 end
 
-function _analytic_matern_1d(k::NativeAnalyticMaternKernel)
+function _analytic_matern_order(k::NativeAnalyticMaternKernel)
     base = _matern_base(k)
     KernelFunctions.metric(base) isa Euclidean || throw(
         ArgumentError(
@@ -60,6 +59,11 @@ function _analytic_matern_1d(k::NativeAnalyticMaternKernel)
             "Analytic Matérn operations require half-integer ν = p + 1/2 (p ≥ 0)",
         )
     )
+    return p
+end
+
+function _analytic_matern_1d(k::NativeAnalyticMaternKernel)
+    p = _analytic_matern_order(k)
     s = _matern_scale(k)
     isfinite(s) && s > 0 || throw(
         ArgumentError(
