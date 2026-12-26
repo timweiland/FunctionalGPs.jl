@@ -51,7 +51,7 @@ end
 
 function LazyMvNormal(μ::AbstractVector, Σ::AbstractMatrix)
     T = promote_type(eltype(μ), eltype(Σ))
-    return LazyMvNormal(convert(AbstractVector{T}, μ), convert(AbstractMatrix{T}, Σ))
+    return LazyMvNormal(convert(AbstractVector{T}, μ), _promote_covariance(T, Σ))
 end
 
 Base.length(d::LazyMvNormal) = length(d.μ)

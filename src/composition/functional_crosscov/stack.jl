@@ -17,10 +17,10 @@ function _apply_to_single_pv(stacked::StackedLinearFunctional, pv)
     # If randproc_arg == 2, we're stacking along the second dimension (row blocks - 1xn)
     if randproc_arg(pv) == 1
         # Process is on first argument, so we create column blocks (stack vertically)
-        return mortar(reshape(blocks, n_blocks, 1))
+        return _covariance_mortar(reshape(blocks, n_blocks, 1))
     else
         # Process is on second argument, so we create row blocks (stack horizontally)
-        return mortar(reshape(blocks, 1, n_blocks))
+        return _covariance_mortar(reshape(blocks, 1, n_blocks))
     end
 end
 
@@ -85,7 +85,7 @@ function (stacked::StackedLinearFunctional)(pv_stack::StackedPVCrosscov)
     # For arg=1 the pinned random variables index block rows, and the
     # functionals applied here index block columns. Each block is already in
     # that orientation, so permute only the block grid (not the blocks).
-    return mortar(randvar_arg(pv_stack) == 2 ? blocks : permutedims(blocks))
+    return _covariance_mortar(randvar_arg(pv_stack) == 2 ? blocks : permutedims(blocks))
 end
 
 """

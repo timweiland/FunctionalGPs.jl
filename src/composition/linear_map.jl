@@ -34,7 +34,7 @@ end
 # entire block row/column would erase the partition expected by that API.
 function (L::LinearMapFunctional)(pv::StackedPVCrosscov)
     bs = [L(p) for p in pv.pv_crosscovs]
-    return randvar_arg(pv) == 2 ? mortar(reshape(bs, 1, :)) : mortar(reshape(bs, :, 1))
+    return randvar_arg(pv) == 2 ? _covariance_mortar(reshape(bs, 1, :)) : _covariance_mortar(reshape(bs, :, 1))
 end
 
 function _functional_on_linear_map(L::AbstractLinearFunctional, pv::LinearMapPVCrosscov)

@@ -102,9 +102,9 @@ end
 
 function kernel_evaluate_evaluate(k::NativeAnalyticMaternKernel, X)
     points = _matern_1d_points(X)
-    points === nothing && return kernelmatrix(k, X)
+    points === nothing && return _evaluation_fallback(k, X)
     analytic = _matern_evaluation_kernel(k)
-    analytic === nothing && return kernelmatrix(k, X)
+    analytic === nothing && return _evaluation_fallback(k, X)
     return kernel_evaluate_evaluate(analytic, points)
 end
 
@@ -112,10 +112,10 @@ function kernel_evaluate_evaluate(k::NativeAnalyticMaternKernel, X, Y)
     left = _matern_1d_points(X)
     right = _matern_1d_points(Y)
     if left === nothing || right === nothing
-        return kernelmatrix(k, X, Y)
+        return _evaluation_fallback(k, X, Y)
     end
     analytic = _matern_evaluation_kernel(k)
-    analytic === nothing && return kernelmatrix(k, X, Y)
+    analytic === nothing && return _evaluation_fallback(k, X, Y)
     return kernel_evaluate_evaluate(analytic, left, right)
 end
 

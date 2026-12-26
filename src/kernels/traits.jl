@@ -69,8 +69,10 @@ kernel_structure(::Kernel) = GenericKernelTrait()
 
 Assemble the covariance matrix resulting from applying evaluation functionals
 at coordinate collections `X` (and optionally `X_left`, `X_right`) to kernel
-`k`. The return value is a subtype of `CovarianceMatrix` or a fully materialised
-matrix when no lazy representation is available.
+`k`. Structured methods take precedence. For ordinary point vectors the
+fallback stores the kernel and inputs by reference when the scalar result
+type is inferable. Otherwise it delegates to `kernelmatrix`, which may be
+eager. Specialize this function for custom bulk-only semantics.
 
 # Examples
 ```julia
@@ -95,10 +97,27 @@ function kernel_evaluate_evaluate(k::Kernel, X_left, X_right)
     return kernel_evaluate_evaluate(kernel_structure(k), k, X_left, X_right)
 end
 
-kernel_evaluate_evaluate(::KernelStructureTrait, k::Kernel, X) = kernelmatrix(k, X)
+# Only ordinary point collections have one point per linear index. Preserve
+# native sparse and constant storage even when the kernel is also callable.
+function _evaluation_fallback(k, X, others...)
+    Y = isempty(others) ? X : only(others)
+    if X isa AbstractVector && Y isa AbstractVector &&
+            !(X isa FactorizedGrid || Y isa FactorizedGrid) &&
+            !(k isa Union{AbstractCompactKernel, KernelFunctions.ConstantKernel, KernelFunctions.ZeroKernel})
+        # Infer the scalar type without probing a pair (also works on empty inputs).
+        T = Base.promote_op(k, eltype(X), eltype(Y))
+        if isconcretetype(T) && T <: Number
+            Base.require_one_based_indexing(X, Y)
+            return PairwiseCovariance{T, typeof(k), typeof(X), typeof(Y)}(k, X, Y)
+        end
+    end
+    return kernelmatrix(k, X, others...)
+end
+
+kernel_evaluate_evaluate(::KernelStructureTrait, k::Kernel, X) = _evaluation_fallback(k, X)
 
 kernel_evaluate_evaluate(::KernelStructureTrait, k::Kernel, X_left, X_right) =
-    kernelmatrix(k, X_left, X_right)
+    _evaluation_fallback(k, X_left, X_right)
 
 # KernelTensorProduct with FactorizedGrid: Kronecker product with per-factor trait dispatch.
 # Each factor kernel goes through kernel_evaluate_evaluate individually, so stationary

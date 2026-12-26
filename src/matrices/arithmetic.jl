@@ -1,4 +1,5 @@
 import LazyArrays: BroadcastArray
+using SparseArrays: AbstractSparseMatrix
 
 # Keep products compositional. LazyArrays can turn (A + B) * x into a lazy
 # vector whose entries multiply scalar rows, even when A and B have native
@@ -15,6 +16,12 @@ function CovarianceSum(A, B)
     T = Base.promote_op(+, eltype(A), eltype(B))
     return CovarianceSum{T, typeof(A), typeof(B)}(A, B)
 end
+
+# A mixed sum (e.g. sparse plus pairwise) would otherwise use dense array
+# addition. Mean vectors use the same functional sum machinery.
+_add_covariances(A, B) = A + B
+_add_covariances(A::AbstractSparseMatrix, B::AbstractSparseMatrix) = A + B
+_add_covariances(A::AbstractMatrix, B::AbstractMatrix) = CovarianceSum(A, B)
 
 Base.:+(A::CovarianceMatrix, B::CovarianceMatrix) = CovarianceSum(A, B)
 Base.transpose(A::CovarianceSum) = CovarianceSum(transpose(A.left), transpose(A.right))

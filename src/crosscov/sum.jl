@@ -42,7 +42,7 @@ function Base.show(io::IO, op::AbstractSumPVCrosscov)
 end
 
 function kernelmatrix(op::AbstractSumPVCrosscov, x::AbstractVector)
-    return sum([kernelmatrix(summand, x) for summand in summands(op)])
+    return mapreduce(pv -> kernelmatrix(pv, x), _add_covariances, summands(op))
 end
 
 """
