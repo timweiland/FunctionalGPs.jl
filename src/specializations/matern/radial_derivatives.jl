@@ -39,9 +39,9 @@ end
 # In difference coordinates each right derivative contributes a minus sign.
 # Store the combined multi-index and right order to enforce both smoothness
 # bounds when chaining operators. Neither p nor the order specializes the type.
-struct RadialMaternDerivative{D, T, Terms} <: Kernel
+struct RadialMaternDerivative{D, Scales <: NTuple{D, Real}, Terms} <: Kernel
     p::Int
-    scales::NTuple{D, T}
+    scales::Scales
     α::NTuple{D, Int}
     right::Int
     terms::Terms
@@ -65,7 +65,7 @@ function _radial_partial(k::Kernel, multi_idx::NTuple{D, Integer}, arg) where {D
         throw(ArgumentError("Use ScaleTransform or ARDTransform on a native Matérn, or specify lengthscales directly on HalfIntegerMaternKernel"))
     end
     all(s -> isfinite(s) && s > 0, scales) || throw(ArgumentError("Matérn input scales must be finite and positive"))
-    return _matern_partial(p, scales, ntuple(_ -> 0, D), 0, multi_idx, arg)
+    return _matern_partial(p, promote(scales...), ntuple(_ -> 0, D), 0, multi_idx, arg)
 end
 
 function _radial_partial(k::RadialMaternDerivative, multi_idx::NTuple{M, Integer}, arg) where {M}
@@ -89,9 +89,9 @@ function _matern_partial(p, scales, α, right, multi_idx, arg)
     return RadialMaternDerivative(p, scales, combined, arg == 1 ? right : right + order, terms)
 end
 
-function (k::RadialMaternDerivative{D, T})(x, y) where {D, T}
+function (k::RadialMaternDerivative{D})(x, y) where {D}
     length(x) == length(y) == D || throw(DimensionMismatch("Expected two $D-dimensional points"))
-    S = float(promote_type(T, eltype(x), eltype(y)))
+    S = float(promote_type(eltype(k.scales), eltype(x), eltype(y)))
     a = sqrt(S(2 * k.p + 1))
     z = ntuple(i -> a * k.scales[i] * (oftype(a, x[i]) - oftype(a, y[i])), Val(D))
     r = zero(S)
@@ -122,14 +122,14 @@ end
 
 kernel_evaluate_evaluate(k::RadialMaternDerivative, X) = kernel_evaluate_evaluate(k, X, X)
 
-function kernel_evaluate_evaluate(k::RadialMaternDerivative{D, T}, X, Y) where {D, T}
+function kernel_evaluate_evaluate(k::RadialMaternDerivative{D}, X, Y) where {D}
     left = X isa AbstractMatrix ? eachrow(X) : X
     right = Y isa AbstractMatrix ? eachrow(Y) : Y
     for points in (left, right)
         points isa FactorizedGrid && throw(ArgumentError("Use explicit points for radial Matérn derivatives"))
         all(x -> length(x) == D, points) || throw(DimensionMismatch("Expected $D-dimensional points"))
     end
-    S = float(promote_type(T, eltype(eltype(left)), eltype(eltype(right))))
+    S = float(promote_type(eltype(k.scales), eltype(eltype(left)), eltype(eltype(right))))
     return RadialMaternMatrix{S, typeof(k), typeof(left), typeof(right)}(k, left, right)
 end
 
