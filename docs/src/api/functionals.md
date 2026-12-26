@@ -34,6 +34,68 @@ intervals = [Interval(0.0, 1.0), Interval(1.0, 2.0)]
 ∫ = IntegralFunctional(Interval(0.0, 1.0))
 ```
 
+### Quadrature and line integrals
+
+Use [`LineIntegral`](@ref) for scalar measurements along arbitrary straight
+segments. A single segment gives a length-one output. A vector of endpoint
+pairs gives one measurement per pair, in input order.
+
+```julia
+using FunctionalGPs, AbstractGPs, KernelFunctions
+import KernelFunctions: ⊗
+
+a, b = [0.0, 0.1], [1.0, 0.8]
+rays = LineIntegral([(a, b), ([0.2, 1.0], [0.7, 0.0])]; panels = 12)
+average = LineIntegral(a, b; average = true)
+probe = EvaluationFunctional([[0.5, 0.5]])
+k = SqExponentialKernel() ⊗ SqExponentialKernel()
+joint = FunctionalGaussian(GP(k); rays, probe)
+cross = cov(joint, :probe, :rays)[1, 2]
+
+# Integrate the x derivative of the field along the same paths.
+dx = rays ∘ PartialDerivative((1, 0))
+gradient_cross = dx(probe(k))[1, 1]
+```
+
+Coordinates can be real scalars or vectors of any common positive dimension,
+including 3D. The default measures `∫ f(x) ds` with respect to arc length.
+Reversing the endpoints preserves the measurement. Set `average = true` to
+divide by the segment length. A zero-length segment has zero integral and
+raises an error for an average.
+
+Each segment uses two Gauss–Legendre nodes per equal panel (eight panels by
+default). Each node gets weight `length / (2 * panels)` for the integral
+or `1 / (2 * panels)` for the average. This fixed rule has no error estimate.
+Try doubling `panels` and comparing the entries you need, especially for long
+rays or short kernel length scales. For exact axis-aligned integration with
+supported separable kernels, use [`TensorProductFunctional`](@ref).
+
+Use [`QuadratureFunctional`](@ref) for your own nodes and signed weights,
+including surface or volume rules. Include any geometric Jacobian and
+normalization in the weights.
+
+```julia
+using FunctionalGPs, SparseArrays
+
+X = [0.0, 0.5, 1.0]
+Q = QuadratureFunctional(X, [1, 4, 1] / 6)
+batch = QuadratureFunctional([(X, [1, 4, 1] / 6), ([0.0, 1.0], [-1, 1])])
+# The same two measurements using a shared node list.
+shared = QuadratureFunctional(X, sparse([1/6 4/6 1/6; -1 0 1]))
+```
+
+Both constructors return [`LinearMapFunctional`](@ref) instances of the form
+`W * EvaluationFunctional(X)`. Matrix row `i` defines output `i` and column
+`j` weights node `X[j]`. For separate rules, the constructor concatenates
+their node vectors in rule order and builds sparse weights with one stored
+entry per node. For a grid, pass `vec(nodes)` and `vec(weights)` in matching
+Julia column-major order. Each vector-valued point counts as one node.
+
+The map preserves the base evaluation's storage and operator support.
+Generic kernels may still assemble a dense matrix over all nodes. See
+[`examples/tomography.jl`](https://github.com/timweiland/FunctionalGPs.jl/blob/main/examples/tomography.jl)
+for a small joint point and ray example using lazy separable factors.
+
 ### Derivative Evaluation
 
 Compose an evaluation functional with a differential operator:
@@ -186,6 +248,8 @@ EvaluationFunctional
 ```@docs
 VectorizedLebesgueIntegral
 IntegralFunctional
+QuadratureFunctional
+LineIntegral
 ```
 
 ### Differential Operators
