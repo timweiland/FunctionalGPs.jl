@@ -57,6 +57,103 @@ cov(fg, :y, :dy)      # cross-covariance — same structure preservation
 block_range
 ```
 
+## Selected covariance entries
+
+A downstream consumer can work with an `AbstractMatrix`. For example, the
+correlations with one output require just its column and the variances.
+
+```julia
+using FunctionalGPs, AbstractGPs, KernelFunctions, LinearAlgebra, SparseArrays
+
+function correlations(K, j)
+    v = diag(K)
+    return K[:, j] ./ sqrt.(v .* v[j])
+end
+
+X = [0.1, 0.3, 0.55, 0.85]
+W = sparse([0.5 0.5 0 0; 0 0 0.5 0.5])
+sensors = FunctionalGaussian(GP(1.5, RationalQuadraticKernel());
+    y = EvaluationFunctional([0.05, 0.48, 0.94]),
+    averages = W * EvaluationFunctional(X),
+)
+K = cov(sensors)
+r = correlations(K, 2)
+@assert r[2] ≈ 1
+@assert K[[5, 4, 5], [2, 1]] ≈ cov(sensors, :averages, :y)[[2, 1, 2], [2, 1]]
+```
+
+For ordinary point vectors, the generic fallback stores the original kernel
+and inputs and evaluates `k(x, y)` on demand, including its metric and
+transforms. Keep those inputs fixed. Repeated queries can repeat work. A
+matrix-vector product can visit every pair without storing the full matrix.
+Sparse maps restrict each entry to the supports of the two weight rows.
+Dense maps can require every underlying pair even for one output pair.
+
+Specialized stationary, Toeplitz, sparse and tensor-product methods still
+take precedence. Some do work up front, such as computing a Toeplitz column
+or assembling compact-support neighbors. If Julia cannot infer a concrete
+numeric pair result, or the kernel only implements `kernelmatrix`, that
+method may allocate a dense matrix. For custom kernels whose bulk semantics
+differ from scalar calls, specialize both forms of `kernel_evaluate_evaluate`.
+Point evaluation adds no derivative, integral or nonseparable grid rules.
+Use `Matrix(K)` to materialize explicitly. Dense conditioning and likelihood
+evaluation still assemble the blocks they need.
+
+### Vecchia neighborhoods
+
+With the optional GaussianMarkovRandomFields package loaded, both local
+factorizations request neighborhoods through a symmetric, permuted view of
+the covariance. The GMRF keeps the mean and named ranges in their original
+order. For the two averages above, supply their representative locations
+as columns of a real, finite coordinate matrix.
+
+```julia
+using GaussianMarkovRandomFields
+
+locations = (; averages = [0.2 0.7])
+g = vecchia(sensors; coordinates = locations)
+g_simple = vecchia(sensors; coordinates = locations, λ = nothing)
+@assert mean(g) ≈ mean(sensors)
+@assert block_range(g_simple, :averages) == 4:5
+```
+
+Coordinates affect ordering and sparsity only. Supply one column per
+mapped output, in the same spatial dimension as the other blocks. For
+sums with different locations, supply coordinates for the combined block
+as well. There is no automatic location for a signed or global map. Local solves still
+need dense neighborhood matrices, which can become large for large
+sparsity radii or poorly localized observations.
+
+### Checking allocations
+
+This small experiment compares allocated bytes after warmup. The figures
+depend on the Julia and package versions. The product still does quadratic
+work for this kernel.
+
+```julia
+function covariance_bytes(n)
+    L = EvaluationFunctional([i + 0.12sin(i) for i in 1:n])
+    f = GP(RationalQuadraticKernel())
+    build() = FunctionalGaussian(f; y = L)
+    joint = build()
+    A = cov(joint)
+    x = ones(n)
+    y = similar(x)
+    return (
+        build = @allocated(build()),
+        selection = @allocated(A[[n, 1, n], [2, 1]]),
+        diagonal = @allocated(diag(A)),
+        product = @allocated(mul!(y, A, x)),
+        supernodal = @allocated(vecchia(joint)),
+        simplicial = @allocated(vecchia(joint; λ = nothing)),
+    )
+end
+covariance_bytes(16)  # warm up
+for n in (256, 512, 1024)
+    @show n covariance_bytes(n)
+end
+```
+
 ## Property access
 
 `fg.<block_name>` returns a [`LazyMvNormal`](@ref) over that block: an

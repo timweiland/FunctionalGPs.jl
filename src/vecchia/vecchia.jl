@@ -50,7 +50,7 @@ const ORDERING_PRIORITIES = Dict(
 )
 
 """
-    vecchia(fg::FunctionalGaussian; ρ = 2.0, λ = 1.5, ordering = :integrals_coarsest)
+    vecchia(fg::FunctionalGaussian; ρ = 2.0, λ = 1.5, ordering = :integrals_coarsest, coordinates = (;))
 
 Build a Gaussian Markov Random Field that approximates `fg` via a
 KL-optimal sparse Cholesky (Vecchia approximation).
@@ -66,6 +66,9 @@ so that types and policies are owned by the package whose objects are being
 classified.
 
 # Keyword arguments
+- `coordinates`: named overrides for ordering, e.g. `(; averages = [0.2 0.7])`.
+  Supply a finite real `d × n` matrix with one column per output in each
+  mapped block. All blocks must share the same spatial dimension.
 - `ρ`: sparsity radius for the KL-optimal Cholesky (larger ⇒ denser, more
   accurate).
 - `λ`: supernodal clustering threshold; pass `nothing` for the simplicial

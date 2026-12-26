@@ -70,6 +70,7 @@ include("test_notation.jl")
 
 # === Vecchia / GMRF bridge ===
 include("test_vecchia.jl")
+include("test_lazy_vecchia.jl")
 
 # === Integration tests ===
 include("test_sin_regression.jl")

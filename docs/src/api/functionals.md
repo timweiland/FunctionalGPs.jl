@@ -150,16 +150,13 @@ base covariance. Full matrix-vector and dense matrix products apply the factors
 in turn, using the base's native operator. The wrapper does not request a dense
 base, but the operator's cost and internal materialisation depend on its
 implementation; full products can evaluate more entries than a local query.
-This interface is suitable for
-downstream selected-entry or operator-based approximations. It does not add a
-Vecchia neighbourhood/coordinate policy for mapped observations.
+For Vecchia ordering, supply explicit representative coordinates for each
+mapped output as shown in [Vecchia neighborhoods](@ref).
 
-The wrapper preserves whatever representation the underlying functional
-constructs. The existing stationary and tensor-product paths are lazy, except
-that uniform-range Toeplitz construction evaluates its first column. Existing
-generic `kernel_evaluate_evaluate` fallbacks call `kernelmatrix`, which may
-assemble a full dense base matrix; compact-kernel evaluation and integration
-eagerly assemble sparse entries. These underlying assembly paths are unchanged.
+The wrapper preserves the underlying representation. Ordinary scalar point
+kernels can be evaluated on demand. Uniform-range Toeplitz construction
+evaluates its first column, compact kernels can assemble sparse entries up
+front, and custom bulk-only kernels may still allocate a dense matrix.
 No linear-map covariance construction invokes inference or factorisation.
 
 Standalone dense conditioning remains an optional convenience. An arbitrary
