@@ -73,9 +73,12 @@ INPUT_TYPES_1D = [
 ]
 
 DERIVATIVE_CONFIGS = [
-    ("∂k/∂x∂y (odd)", (1, 1)),
+    ("∂²k/∂x∂y (even)", (1, 1)),
     ("∂²k/∂x² (even)", (2, 0)),
 ]
+
+_max_test_derivative_order(::KernelFunctions.Kernel) = typemax(Int)
+_max_test_derivative_order(::HalfIntegerMaternKernel{P}) where {P} = 2P
 
 # Shared data
 X_1D = collect(0.0:0.2:1.0)
@@ -103,7 +106,13 @@ Y_DERIV = cos.(X_1D)
             # ∂²k/∂x² can have negative eigenvalues — need large noise
             return _nll_from_gram(K, Y_DERIV; noise = 10.0)
         end
-        _check_ad_gradient(nll, [0.0]; rtol = 1.0e-4)
+        if n + m > _max_test_derivative_order(make_k([0.0]))
+            # These kernel partials do not exist at coincidence. The analytic
+            # derivative constructor must reject them even under ForwardDiff.
+            @test_throws ArgumentError ForwardDiff.gradient(nll, [0.0])
+        else
+            _check_ad_gradient(nll, [0.0]; rtol = 1.0e-4)
+        end
     end
 
     X_left = collect(0.0:0.3:0.9)
