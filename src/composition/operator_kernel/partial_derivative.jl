@@ -83,7 +83,7 @@ function (op::PartialDerivative{1, M})(pv::TensorProductCrosscov{M}) where {M}
     return TensorProductCrosscov(factors...)
 end
 
-########### Native Matérn dimensional restrictions ###########
+########### Matérn derivative observations ###########
 # Kernel partials may exist even when a corresponding process derivative
 # does not. Check the accumulated observation order on the selected argument.
 _matern_order(::HalfIntegerMaternKernel{P}) where {P} = P
@@ -92,21 +92,23 @@ const AnalyticMatern = Union{HalfIntegerMaternKernel, NativeAnalyticMaternKernel
 
 const MaternDerivative = DerivativeKernel1D{N, M, <:AnalyticMatern} where {N, M}
 
-# A radial Matérn does not factor over coordinates. Its analytic derivative
-# machinery is 1D; callers wanting separable kernels must construct a product.
-function (op::PartialDerivative{1, M})(
-        k::Union{AnalyticMatern, MaternDerivative}; arg::Integer = 2,
-    ) where {M}
+const MaternPartialInput = Union{
+    AnalyticMatern, MaternDerivative, RadialMaternDerivative,
+    TransformedKernel{<:Union{NativeMaternKernel, HalfIntegerMaternKernel}},
+}
+
+function (op::PartialDerivative{1, M})(k::MaternPartialInput; arg::Integer = 2) where {M}
     arg ∈ (1, 2) || throw(DomainError(arg, "arg must be 1 or 2"))
     all(iszero, op.multi_idx) && return k
-    throw(ArgumentError("Analytic radial Matérn derivatives are supported only in 1D"))
+    k isa MaternDerivative && throw(DimensionMismatch("Cannot apply a multidimensional partial to a 1D derivative"))
+    return _radial_partial(k, op.multi_idx, arg)
 end
 
-function (op::PartialDerivative{1, 1})(
-        k::Union{AnalyticMatern, MaternDerivative}; arg::Integer = 2,
-    )
+function (op::PartialDerivative{1, 1})(k::MaternPartialInput; arg::Integer = 2)
     arg ∈ (1, 2) || throw(DomainError(arg, "arg must be 1 or 2"))
     iszero(op.order) && return k
+    k isa RadialMaternDerivative && throw(DimensionMismatch("Expected a multidimensional partial"))
+    k isa Union{AnalyticMatern, MaternDerivative} || throw(ArgumentError("Unsupported 1D Matérn input transform"))
     base = k isa DerivativeKernel1D ? k.original_kernel : k
     previous = k isa DerivativeKernel1D ? (arg == 1 ? k.order1 : k.order2) : 0
     p = _matern_order(base)

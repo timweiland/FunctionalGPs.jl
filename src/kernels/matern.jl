@@ -44,8 +44,9 @@ k([0.0], [0.5])  # Evaluate kernel
 # Matérn-3/2 in 2D with different lengthscales per dimension
 k2d = HalfIntegerMaternKernel(1, [0.5, 1.0])
 
-# Compute derivatives (1D only)
+# Scalar kernel derivative and a 2D partial observation
 dk = derivative(k, 1, 0)  # ∂k/∂x
+dx = PartialDerivative((1, 0))(k2d; arg = 1)
 ```
 
 See also: [`derivative`](@ref), [`WendlandKernel`](@ref)

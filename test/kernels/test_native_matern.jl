@@ -141,7 +141,8 @@ end
     for radial in (k, Matern52Kernel() ∘ ARDTransform([1 / 0.7, 1 / 0.7]))
         @test Matrix(kernel_evaluate_evaluate(radial, X)) ≈ kernelmatrix(custom, X)
         @test !(kernelmatrix(radial, X) ≈ kernel_evaluate_evaluate(product, X))
-        @test_throws ArgumentError PartialDerivative((1, 0))(radial)
+        @test kernelmatrix(PartialDerivative((1, 0))(radial), X) ≈
+            kernelmatrix(PartialDerivative((1, 0))(custom), X)
         @test_throws ArgumentError ∫box(radial)
         @test FunctionalGPs.derivative(radial, 0, 0) === radial
     end

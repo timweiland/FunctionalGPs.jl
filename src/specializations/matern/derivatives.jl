@@ -73,7 +73,7 @@ function derivative(
     ) where {P, ND}
     n >= 0 || throw(ArgumentError("Derivative order must be non-negative"))
     m >= 0 || throw(ArgumentError("Derivative order must be non-negative"))
-    ND == 1 || throw(ArgumentError("HalfIntegerMatern derivatives currently implemented only for 1D"))
+    ND == 1 || throw(ArgumentError("derivative(k, n, m) requires a 1D Matérn kernel. Use PartialDerivative with one order per coordinate."))
     total = n + m
     if total == 0
         return k
