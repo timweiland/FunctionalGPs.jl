@@ -1,10 +1,50 @@
-# Stationary but generally not radial after differentiation. Store the axes
-# (with repetitions) and the number differentiated on the right, since each
-# right derivative only changes the sign in difference coordinates.
-struct RadialMaternDerivative{P, D, N, T} <: Kernel
+# Let B_q = (2q-1)!! P_q be the reverse Bessel polynomial, B_0 = 1.
+# Its coefficients satisfy B′_q - B_q = -r B_{q-1}. Thus for D = (1/r)d/dr,
+# D^m φ = (-1)^m exp(-r) / (2p-1)!! times
+#   B_{p-m}                       for m ≤ p,
+#   B_{m-p-1} / r^(2(m-p)-1)     for m > p (differentiate exp(-r) further).
+# Multiplying by r^(2m-n) cancels the entire denominator when n ≤ 2p.
+struct MaternRadialFactor
+    power::Int
+    coefficients::Vector{Float64}
+    exact::Vector{Rational{BigInt}}
+end
+
+function _matern_factor(p, denominator, n, m, count)
+    q = m <= p ? p - m : m - p - 1
+    power = m <= p ? 2m - n : 2p + 1 - n
+    # B_q is monic. Work backwards to obtain the exact scaled coefficients
+    # without subtracting nearly equal polynomial terms.
+    coeffs = Vector{Rational{BigInt}}(undef, q + 1)
+    c = isodd(m) ? -count : count
+    coeffs[end] = c // denominator
+    for i in q:-1:1
+        c = div(c * i * (2q - i + 1), 2 * (q - i + 1))
+        coeffs[i] = c // denominator
+    end
+    return MaternRadialFactor(power, Float64.(coeffs), coeffs)
+end
+
+@inline function (f::MaternRadialFactor)(r::T) where {T}
+    # The point type is unknown when constructing the derivative. Retain
+    # exact coefficients for arbitrary precision inputs and their AD tangents.
+    coeffs = T <: Union{Float16, Float32, Float64} ? f.coefficients : f.exact
+    v = T(last(coeffs))
+    for j in (length(coeffs) - 1):-1:1
+        v = muladd(v, r, T(coeffs[j]))
+    end
+    return _radial_power(r, f.power) * v
+end
+
+# In difference coordinates each right derivative contributes a minus sign.
+# Store the combined multi-index and right order to enforce both smoothness
+# bounds when chaining operators. Neither p nor the order specializes the type.
+struct RadialMaternDerivative{D, T, Terms} <: Kernel
+    p::Int
     scales::NTuple{D, T}
-    axes::NTuple{N, Int}
+    α::NTuple{D, Int}
     right::Int
+    terms::Terms
 end
 
 function _radial_partial(k::Kernel, multi_idx::NTuple{D, Integer}, arg) where {D}
@@ -25,71 +65,45 @@ function _radial_partial(k::Kernel, multi_idx::NTuple{D, Integer}, arg) where {D
         throw(ArgumentError("Use ScaleTransform or ARDTransform on a native Matérn, or specify lengthscales directly on HalfIntegerMaternKernel"))
     end
     all(s -> isfinite(s) && s > 0, scales) || throw(ArgumentError("Matérn input scales must be finite and positive"))
-    p in (1, 2, 3) || throw(ArgumentError("Multidimensional Matérn derivatives require ν = 3/2, 5/2 or 7/2"))
-    base = RadialMaternDerivative{p, D, 0, eltype(scales)}(scales, (), 0)
-    return _radial_partial(base, multi_idx, arg)
+    return _matern_partial(p, scales, ntuple(_ -> 0, D), 0, multi_idx, arg)
 end
 
-function _radial_partial(k::RadialMaternDerivative{P, D, N, T}, multi_idx::NTuple{M, Integer}, arg) where {P, D, N, T, M}
-    M == D || throw(DimensionMismatch("Expected a $D-dimensional partial"))
-    limit = min(P, 2)
-    previous = arg == 1 ? N - k.right : k.right
-    all(n -> 0 <= n <= limit, multi_idx) && previous + sum(multi_idx) <= limit ||
-        throw(ArgumentError("Multidimensional Matérn ν = $(P + 0.5) supports orders 0 to $limit per argument"))
-    axes = (k.axes..., (i for i in 1:D for _ in 1:multi_idx[i])...)
-    right = arg == 1 ? k.right : k.right + length(axes) - N
-    return RadialMaternDerivative{P, D, length(axes), T}(k.scales, axes, right)
+function _radial_partial(k::RadialMaternDerivative, multi_idx::NTuple{M, Integer}, arg) where {M}
+    M == length(k.α) || throw(DimensionMismatch("Expected a $(length(k.α))-dimensional partial"))
+    return _matern_partial(k.p, k.scales, k.α, k.right, multi_idx, arg)
 end
 
-# Write zᵢ = √(2ν) sᵢ (xᵢ - yᵢ), r = ‖z‖ and u = z/r. For f(r), let
-# A, B, C, E be successive applications of (1/r)d/dr to f. The Cartesian
-# tensors use only A, Br² (order two), Br, Cr³ (three), B, Cr², Er⁴ (four).
-# Cancel inverse powers analytically before evaluating, including at r = 0.
-function (k::RadialMaternDerivative{P, D, N, T})(x, y) where {P, D, N, T}
+function _matern_partial(p, scales, α, right, multi_idx, arg)
+    previous = arg == 1 ? sum(α) - right : right
+    order = 0
+    for n in multi_idx
+        0 <= n <= p - previous - order ||
+            throw(ArgumentError("Matérn ν = $(p + 0.5) supports orders 0 to $p per argument"))
+        order += Int(n)
+    end
+    combined = α .+ Int.(multi_idx)
+    denominator = prod(big(1):2:(2p - 1))
+    terms = _radial_terms(combined) do n, m, count
+        _matern_factor(p, denominator, n, m, count)
+    end
+    return RadialMaternDerivative(p, scales, combined, arg == 1 ? right : right + order, terms)
+end
+
+function (k::RadialMaternDerivative{D, T})(x, y) where {D, T}
     length(x) == length(y) == D || throw(DimensionMismatch("Expected two $D-dimensional points"))
     S = float(promote_type(T, eltype(x), eltype(y)))
-    a = sqrt(S(2P + 1))
-    z(i) = a * k.scales[i] * (oftype(a, x[i]) - oftype(a, y[i]))
+    a = sqrt(S(2 * k.p + 1))
+    z = ntuple(i -> a * k.scales[i] * (oftype(a, x[i]) - oftype(a, y[i])), Val(D))
     r = zero(S)
-    for i in 1:D
-        t = z(i)
-        # Skip hypot(0, 0) for lengthscale AD at repeated points.
-        iszero(t) || (r = hypot(r, t))
-    end
     factor = isodd(k.right) ? -one(S) : one(S)
-    for i in k.axes
-        factor *= a * k.scales[i]
+    for i in 1:D
+        # Skip hypot(0, 0) for lengthscale AD at repeated points.
+        iszero(z[i]) || (r = hypot(r, z[i]))
+        factor *= _radial_power(a * k.scales[i], k.α[i])
     end
     divisor = iszero(r) ? one(r) : r
-    u = map(i -> z(i) / divisor, k.axes)
-    return factor * exp(-r) * _matern_tensor(Val(P), k.axes, u, r)
-end
-
-# Remove exp(-r) and the common denominator from all coefficients.
-function _matern_tensor(::Val{P}, axes::NTuple{N, Int}, u, r) where {P, N}
-    denom = P == 1 ? 1 : P == 2 ? 3 : 15
-    A = P == 1 ? -one(r) : P == 2 ? -(1 + r) : -(3 + 3r + r^2)
-    N == 1 && return A * r * u[1] / denom
-
-    δ(i, j) = axes[i] == axes[j]
-    if N == 2
-        Br² = P == 1 ? r : P == 2 ? r^2 : (1 + r) * r^2
-        return (A * δ(1, 2) + Br² * u[1] * u[2]) / denom
-    end
-
-    # Only ν ≥ 5/2 reaches these orders.
-    B = P == 2 ? one(r) : 1 + r
-    Cr² = P == 2 ? -r : -r^2
-    if N == 3
-        pairs = δ(1, 2) * u[3] + δ(1, 3) * u[2] + δ(2, 3) * u[1]
-        return r * (B * pairs + Cr² * prod(u)) / denom
-    end
-
-    Er⁴ = P == 2 ? r * (1 + r) : r^3
-    doubles = δ(1, 2) * δ(3, 4) + δ(1, 3) * δ(2, 4) + δ(1, 4) * δ(2, 3)
-    singles = δ(1, 2) * u[3] * u[4] + δ(1, 3) * u[2] * u[4] + δ(1, 4) * u[2] * u[3] +
-        δ(2, 3) * u[1] * u[4] + δ(2, 4) * u[1] * u[3] + δ(3, 4) * u[1] * u[2]
-    return (B * doubles + Cr² * singles + Er⁴ * prod(u)) / denom
+    u = map(t -> t / divisor, z)
+    return factor * exp(-r) * _radial_sum(k.terms, r, u)
 end
 
 # Keep the point collections by reference. Standard AbstractMatrix indexing,
@@ -108,7 +122,7 @@ end
 
 kernel_evaluate_evaluate(k::RadialMaternDerivative, X) = kernel_evaluate_evaluate(k, X, X)
 
-function kernel_evaluate_evaluate(k::RadialMaternDerivative{P, D, N, T}, X, Y) where {P, D, N, T}
+function kernel_evaluate_evaluate(k::RadialMaternDerivative{D, T}, X, Y) where {D, T}
     left = X isa AbstractMatrix ? eachrow(X) : X
     right = Y isa AbstractMatrix ? eachrow(Y) : Y
     for points in (left, right)

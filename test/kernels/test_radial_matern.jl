@@ -189,7 +189,7 @@ end
     @test_throws ArgumentError dxy(Matern32Kernel())
     @test_throws ArgumentError dx(dx(Matern32Kernel()))
     @test_throws ArgumentError dx(dxy(k; arg = 1); arg = 1)
-    @test_throws ArgumentError PartialDerivative((3, 0))(MaternKernel(; ν = 3.5))
+    @test_throws ArgumentError PartialDerivative((3, 1))(MaternKernel(; ν = 3.5))
     @test_throws ArgumentError PartialDerivative((-1, 1))(k)
     @test_throws DomainError dx(k; arg = 3)
     @test_throws DimensionMismatch PartialDerivative((1, 0, 0))(dx(k))
@@ -201,7 +201,7 @@ end
     @test_throws DimensionMismatch kernel_evaluate_evaluate(dx(k), [[0.0, 0.0], [1.0]])
     @test_throws ArgumentError kernelmatrix(dx(k), FactorizedGrid(0:1, 0:1))
     for unsupported in (
-            Matern12Kernel(), MaternKernel(; ν = 2.1), MaternKernel(; ν = 4.5),
+            Matern12Kernel(), MaternKernel(; ν = 2.1),
             Matern52Kernel(; metric = SqEuclidean()), Matern52Kernel(; metric = WeightedEuclidean([1.0, 2.0])),
             k ∘ KernelFunctions.LinearTransform([1.0 0.0; 0.1 1.0]),
             k ∘ ScaleTransform(-1.0), k ∘ ARDTransform([1.0, 0.0]),
