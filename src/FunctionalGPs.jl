@@ -29,6 +29,7 @@ include("composition/composition.jl")
 include("gps/gps.jl")
 include("features/basis.jl")
 include("features/polynomial.jl")
+include("features/kernel.jl")
 include("problems/problems.jl")
 
 # === Vecchia approximation interface ===
