@@ -57,6 +57,96 @@ cov(fg, :y, :dy)      # cross-covariance — same structure preservation
 block_range
 ```
 
+## Deterministic bases and finite Gaussian priors
+
+A downstream solver can use a polynomial trend with an existing Matérn
+model. Each column gives the response to one monomial, in exactly the row
+order of `cov(model)`. The basis has no coefficient distribution.
+
+```julia
+using FunctionalGPs, AbstractGPs, KernelFunctions, LinearAlgebra
+
+Φ = PolynomialBasis(2)
+values = EvaluationFunctional([0.0, 0.5, 1.0])
+slope = EvaluationFunctional([0.25]) ∘ PartialDerivative((1,))
+target = IntegralFunctional(Interval(0.0, 1.0))
+model = FunctionalGaussian(GP(Matern52Kernel()); values, slope, target)
+
+P = designmatrix(model, Φ)
+@assert P[block_range(model, :slope), :] == [0 1 0.5]
+moments = vec(designmatrix(model, Φ, :target))
+@assert moments ≈ [1, 1/2, 1/3]
+```
+
+The named call evaluates only the target. For Bayes–Sard quadrature, pass
+the observation rows of `P`, the target moments and the corresponding
+covariance blocks to the external solver. The reproduction constraint is
+`P_obs' * w == moments`. The solver handles fitting and any flat prior.
+See `examples/basis_features.jl` for a runnable example.
+
+A finite Gaussian prior instead puts a covariance on the coefficients.
+The same design now determines the process covariance. Each block keeps
+its two designs and the original coefficient covariance.
+
+```julia
+C = Diagonal([1.0, 0.4, 0.1])
+k = FeatureKernel(Φ, C)
+finite = FunctionalGaussian(GP(k); values, slope, target)
+K = cov(finite, :values, :target)
+A, Cβ, B = feature_factors(K)
+@assert Cβ === C
+@assert K ≈ A * Cβ * B'
+v = ones(length(finite))
+@assert cov(finite) * v ≈ P * (C * (P' * v))
+```
+
+For a block with `n` rows, `m` columns and `r` features, a product uses
+`O((n + m)r)` work plus a product with `C`. An entry uses only two design
+rows. Use `feature_factors` on individual feature blocks or on
+`kernelmatrix(k, X, Y)`. Sums such as `Matern52Kernel() + k` have additional
+covariance terms and do not expose one factor triple.
+
+Use scalar points in one dimension or a vector of coordinate vectors.
+For example, `PolynomialBasis(2; dim=2)` orders its columns as
+`1, x, y, x², xy, y²`. A grid or array of intervals flattens with the first
+index varying fastest. Derivatives include the chain rule for centering and
+scaling. Analytic polynomial integration covers one-dimensional intervals.
+For other domains, specify a quadrature rule explicitly with
+`QuadratureFunctional` or `LineIntegral`. Tensor-product functionals,
+multi-output selection and precision-backed coefficient models are outside
+this interface.
+
+### Defining a basis
+
+Provide the column count and a vector of values at a point. A partial can
+return another basis with the same columns in derivative form. The following
+basis supports evaluations and derivatives of arbitrary order.
+
+```julia
+struct Harmonics <: AbstractBasis
+    order::Int
+end
+Base.length(::Harmonics) = 2
+(h::Harmonics)(x) = [sin(x + h.order * π/2), cos(x + h.order * π/2)]
+(D::PartialDerivative{1,1})(h::Harmonics) = Harmonics(h.order + D.order)
+
+d = PartialDerivative((1,))
+@assert designmatrix(values ∘ d, Harmonics(0)) ≈ [cos.(values.X) -sin.(values.X)]
+```
+
+To support analytic integrals, also implement
+`FunctionalGPs.basis_integral(h::Harmonics, I::Interval)`. Without this
+method an interval observation raises an error.
+
+```@docs
+AbstractBasis
+PolynomialBasis
+designmatrix
+basis_integral
+FeatureKernel
+feature_factors
+```
+
 ## Selected covariance entries
 
 A downstream consumer can work with an `AbstractMatrix`. For example, the
