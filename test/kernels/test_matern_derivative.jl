@@ -15,7 +15,7 @@ end
     k = HalfIntegerMaternKernel(2, [0.8])
     x = 0.3
     y = 1.1
-    orders = [(1, 0), (0, 1), (2, 0), (1, 1), (3, 0)]
+    orders = [(1, 0), (0, 1), (2, 0), (1, 1), (3, 0), (2, 1), (2, 2)]
 
     for (n, m) in orders
         D = FunctionalGPs.derivative(k, n, m)

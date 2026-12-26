@@ -83,6 +83,39 @@ function (op::PartialDerivative{1, M})(pv::TensorProductCrosscov{M}) where {M}
     return TensorProductCrosscov(factors...)
 end
 
+########### Native Matérn dimensional restrictions ###########
+# Kernel partials may exist even when a corresponding process derivative
+# does not. Check the accumulated observation order on the selected argument.
+_matern_order(::HalfIntegerMaternKernel{P}) where {P} = P
+_matern_order(k::NativeScaledMaternKernel) = _matern_order(k.kernel)
+const AnalyticMatern = Union{HalfIntegerMaternKernel, NativeAnalyticMaternKernel}
+
+const MaternDerivative = DerivativeKernel1D{N, M, <:AnalyticMatern} where {N, M}
+
+# A radial Matérn does not factor over coordinates. Its analytic derivative
+# machinery is 1D; callers wanting separable kernels must construct a product.
+function (op::PartialDerivative{1, M})(
+        k::Union{AnalyticMatern, MaternDerivative}; arg::Integer = 2,
+    ) where {M}
+    arg ∈ (1, 2) || throw(DomainError(arg, "arg must be 1 or 2"))
+    all(iszero, op.multi_idx) && return k
+    throw(ArgumentError("Analytic radial Matérn derivatives are supported only in 1D"))
+end
+
+function (op::PartialDerivative{1, 1})(
+        k::Union{AnalyticMatern, MaternDerivative}; arg::Integer = 2,
+    )
+    arg ∈ (1, 2) || throw(DomainError(arg, "arg must be 1 or 2"))
+    iszero(op.order) && return k
+    base = k isa DerivativeKernel1D ? k.original_kernel : k
+    previous = k isa DerivativeKernel1D ? (arg == 1 ? k.order1 : k.order2) : 0
+    p = _matern_order(base)
+    if p !== nothing && previous + op.order > p
+        throw(ArgumentError("Matérn ν = $(p + 0.5) supports derivative observations only up to order $p per argument"))
+    end
+    return arg == 1 ? derivative(k, op.order, 0) : derivative(k, 0, op.order)
+end
+
 ########### Squared Exponential multi-D support ###########
 # SE kernels have tensor product structure, so multi-index derivatives
 # decompose into products of 1D derivatives.

@@ -23,6 +23,7 @@ Custom functionals should subtype `AbstractLinearFunctional` and implement:
 - [`EvaluationFunctional`](@ref): Point evaluation
 - [`VectorizedLebesgueIntegral`](@ref): Integration over domains
 - [`StackedLinearFunctional`](@ref): Stack multiple functionals
+- [`LinearMapFunctional`](@ref): Apply matrix weights to functional outputs
 - [`TensorProductFunctional`](@ref): Tensor product of functionals
 """
 abstract type AbstractLinearFunctional end
@@ -47,3 +48,4 @@ include("sum.jl")
 include("concatenate.jl")
 include("stacked.jl")
 include("tensor_product.jl")
+include("linear_map.jl")

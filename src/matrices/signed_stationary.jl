@@ -105,29 +105,21 @@ function LinearAlgebra.mul!(
         i2 = min(i1 + iblock - 1, n_rows)
         I = i1:i2
         Xi = @view K.scaled_left[I, :]
-        ni = @view K.norms_left[I]
 
         for j1 in 1:jblock:n_cols
             j2 = min(j1 + jblock - 1, n_cols)
             J = j1:j2
             Xj = @view K.scaled_right[J, :]
-            nj = @view K.norms_right[J]
             vJ = @view v[J]
-
-            gram = similar(K.scaled_left, T, length(I), length(J))
-            LinearAlgebra.mul!(gram, Xi, Xj', one(T), zero(T))
 
             tmp = similar(K.norms_left, T, length(I))
             fill!(tmp, zero(T))
 
             @inbounds for (jj, j) in enumerate(J)
-                njj = nj[jj]
                 vjj = vJ[jj]
                 @inbounds for ii in 1:length(I)
-                    r2 = ni[ii] + njj - 2 * gram[ii, jj]
-                    r2 = ifelse(r2 < zero(T), zero(T), r2)
-                    Δ = sign(Xi[ii, 1] - Xj[jj, 1])
-                    tmp[ii] += K.signed_kernel_map(r2, Δ) * vjj
+                    Δ = Xi[ii, 1] - Xj[jj, 1]
+                    tmp[ii] += K.signed_kernel_map(abs2(Δ), sign(Δ)) * vjj
                 end
             end
             @views y[I] .+= tmp
@@ -146,36 +138,23 @@ function Base.size(K::SignedStationaryKernelMatrix)
 end
 
 function Base.getindex(K::SignedStationaryKernelMatrix{T}, i::Int, j::Int) where {T}
-    Xi = @view K.scaled_left[i, :]
-    Xj = @view K.scaled_right[j, :]
-    d2 = K.norms_left[i] + K.norms_right[j] - 2 * dot(Xi, Xj)
-    d2 = ifelse(d2 < zero(T), zero(T), d2)
-    Δ = sign(K.scaled_left[i, 1] - K.scaled_right[j, 1])
-    return K.signed_kernel_map(d2, Δ)
+    Δ = K.scaled_left[i, 1] - K.scaled_right[j, 1]
+    return K.signed_kernel_map(abs2(Δ), sign(Δ))
+end
+
+function _signed_block(f, X, Y)
+    Δ = X .- transpose(Y)
+    return f.(abs2.(Δ), sign.(Δ))
 end
 
 function Base.getindex(
-        K::SignedStationaryKernelMatrix{T},
+        K::SignedStationaryKernelMatrix,
         rows::AbstractVector{<:Integer},
         cols::AbstractVector{<:Integer},
-    ) where {T}
-    Xi = @view K.scaled_left[rows, :]
-    Xj = @view K.scaled_right[cols, :]
-    ni = @view K.norms_left[rows]
-    nj = @view K.norms_right[cols]
-
-    gram = similar(K.scaled_left, T, length(rows), length(cols))
-    LinearAlgebra.mul!(gram, Xi, Xj', -2, zero(T))
-    gram .+= ni .+ nj'
-    Δ = sign.(Xi[:, 1] .- (Xj[:, 1])')
-    return K.signed_kernel_map.(gram, Δ)
+    )
+    return _signed_block(K.signed_kernel_map, view(K.scaled_left, rows, :), view(K.scaled_right, cols, :))
 end
 
-function Base.Matrix(K::SignedStationaryKernelMatrix{T}) where {T <: Real}
-    n_rows, n_cols = size(K)
-    gram = similar(K.scaled_left, T, n_rows, n_cols)
-    LinearAlgebra.mul!(gram, K.scaled_left, K.scaled_right', -2, zero(T))
-    gram .+= K.norms_left .+ K.norms_right'
-    Δ = sign.(K.scaled_left[:, 1] .- (K.scaled_right[:, 1])')
-    return K.signed_kernel_map.(gram, Δ)
+function Base.Matrix(K::SignedStationaryKernelMatrix)
+    return _signed_block(K.signed_kernel_map, K.scaled_left, K.scaled_right)
 end

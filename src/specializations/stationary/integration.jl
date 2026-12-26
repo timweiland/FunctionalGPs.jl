@@ -70,7 +70,7 @@ function kernel_integrate_integrate(::StationaryKernelTrait, k::Kernel, domains1
     term_bd = -1.0 * StationaryKernelMatrix(uppers1, uppers2, radial_map; scales = scales)
     term_ad = StationaryKernelMatrix(lowers1, uppers2, radial_map; scales = scales)
 
-    return ApplyArray(+, term_bc, term_ac, term_bd, term_ad)
+    return (term_bc + term_ac) + (term_bd + term_ad)
 end
 
 """

@@ -91,11 +91,14 @@ k21 = derivative(k11, 1, 0)  # Equivalent to derivative(k, 2, 1)
 
 # Supported Kernels
 - [`HalfIntegerMaternKernel`](@ref): Analytic derivatives via polynomial recurrence
+- Native KernelFunctions half-integer Matérn kernels with Euclidean distance and
+  scalar or one-dimensional ARD scales (1D only, total order < 2ν)
 - [`CompactPolynomialKernel`](@ref): Derivatives of Wendland and compact kernels
 
 See also: [`DerivativeKernel1D`](@ref)
 """
 function derivative(k::DerivativeKernel1D{N1, M1}, N2::Int, M2::Int) where {N1, M1}
+    N2 >= 0 && M2 >= 0 || throw(ArgumentError("Derivative orders must be non-negative"))
     if N2 == 0 && M2 == 0
         return k
     end

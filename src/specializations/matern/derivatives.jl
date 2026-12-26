@@ -1,7 +1,7 @@
 """
     _half_integer_matern_rho(k::HalfIntegerMaternKernel{P})
 
-Compute the scaling factor `ρ = √(2ν+1) / ℓ` for a half-integer Matérn kernel,
+Compute the scaling factor `ρ = √(2ν) / ℓ` for a half-integer Matérn kernel,
 where `ν = P + 1/2` and `ℓ` is the lengthscale.
 """
 function _half_integer_matern_rho(k::HalfIntegerMaternKernel{P}) where {P}
@@ -15,7 +15,7 @@ end
 Convert polynomial coefficients to floating point for numerical stability.
 """
 function _float_polynomial(poly::Polynomial)
-    return Polynomial(float.(coeffs(poly)))
+    return Polynomial(Float64.(coeffs(poly)))
 end
 
 """
@@ -38,9 +38,11 @@ end
 Get the derivative polynomial for a half-integer Matérn kernel at the given
 total derivative order.
 """
-function _derivative_polynomial(k::HalfIntegerMaternKernel, total_order::Int)
-    float_poly = _float_polynomial(k.poly)
-    return _matern_derivative_polynomial(float_poly, total_order)
+function _derivative_polynomial(k::HalfIntegerMaternKernel{P}, total_order::Int) where {P}
+    # Form the recurrence exactly before converting. Cancellation in the
+    # low-order coefficients is significant for high mixed derivatives.
+    poly = P <= 8 ? k.poly : Polynomial(half_integer_matern_coefficients(P))
+    return _float_polynomial(_matern_derivative_polynomial(poly, total_order))
 end
 
 """
@@ -49,6 +51,9 @@ end
 Compute the mixed partial derivative kernel `∂ⁿ⁺ᵐk/∂xⁿ∂yᵐ` for a 1D half-integer
 Matérn kernel. Returns a `DerivativeKernel1D` wrapping either an even or odd
 derivative kernel, depending on the parity of `n + m`.
+The kernel has derivatives through total order `2P` at coincidence.
+For mean-square process observations, `PartialDerivative` additionally
+requires each argument's order to be at most `P`.
 
 # Arguments
 - `k`: The base half-integer Matérn kernel
@@ -73,6 +78,7 @@ function derivative(
     if total == 0
         return k
     end
+    total <= 2P || throw(ArgumentError("Matérn kernel derivatives at coincidence require total order ≤ $(2P)"))
     poly = _derivative_polynomial(k, total)
     rho = _half_integer_matern_rho(k)
     coeff = (-1)^m * rho^total

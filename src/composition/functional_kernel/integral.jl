@@ -10,6 +10,11 @@ function (ℒ::VectorizedLebesgueIntegral{Interval{T}})(
     return IntegralPVCrosscov(k, ℒ.domains, arg)
 end
 
+# Resolve the intersection of interval integration and generic kernel sums.
+function (ℒ::VectorizedLebesgueIntegral{Interval{T}})(k::KernelSum; arg = 2) where {T}
+    return mapreduce(kernel -> ℒ(kernel; arg = arg), +, k.kernels)
+end
+
 # Disambiguation for ScaledKernel - scale the result
 function (ℒ::VectorizedLebesgueIntegral{Interval{T}})(
         k::ScaledKernel;
@@ -122,6 +127,18 @@ function (ℒ::VectorizedLebesgueIntegral{BoxDomain{T}})(
         arg = 2,
     ) where {T}
     return box_integrals(k, ℒ.domains; arg = arg)
+end
+
+########### Native Matérn dimensional restrictions ###########
+function (ℒ::VectorizedLebesgueIntegral{BoxDomain{T}})(
+        k::NativeAnalyticMaternKernel; arg = 2,
+    ) where {T}
+    throw(
+        ArgumentError(
+            "Analytic radial Matérn integrals require 1D Interval domains; " *
+                "box integrals are supported for explicit KernelTensorProduct models",
+        )
+    )
 end
 
 ########### Squared Exponential multi-D integration support ###########

@@ -1,59 +1,77 @@
-import LazyArrays: ApplyArray, BroadcastArray
+import LazyArrays: BroadcastArray
 
-"""
-    +(A::CovarianceMatrix, B::CovarianceMatrix)
+# Keep products compositional. LazyArrays can turn (A + B) * x into a lazy
+# vector whose entries multiply scalar rows, even when A and B have native
+# products. Feeding that expression to a sparse map can also recurse.
+abstract type ComposedCovariance{T} <: CovarianceMatrix{T} end
 
-Return a lazy representation of the elementwise sum using `ApplyArray`. Both
-inputs must share the same shape.
-"""
-function Base.:+(A::CovarianceMatrix, B::CovarianceMatrix)
-    size(A) == size(B) || throw(DimensionMismatch("covariance matrices must have matching sizes"))
-    return ApplyArray(+, A, B)
+struct CovarianceSum{T, A <: AbstractMatrix, B <: AbstractMatrix} <: ComposedCovariance{T}
+    left::A
+    right::B
 end
 
-"""
-    -(A::CovarianceMatrix, B::CovarianceMatrix)
-
-Lazy subtraction implemented via `ApplyArray`.
-"""
-function Base.:-(A::CovarianceMatrix{T}, B::CovarianceMatrix) where {T}
-    if A === B
-        return zero(T) * A
-    end
+function CovarianceSum(A, B)
     size(A) == size(B) || throw(DimensionMismatch("covariance matrices must have matching sizes"))
-    return ApplyArray(+, A, B * (-1))
+    T = Base.promote_op(+, eltype(A), eltype(B))
+    return CovarianceSum{T, typeof(A), typeof(B)}(A, B)
 end
 
-"""
-    *(α::Number, A::CovarianceMatrix)
-    *(A::CovarianceMatrix, α::Number)
+Base.:+(A::CovarianceMatrix, B::CovarianceMatrix) = CovarianceSum(A, B)
+Base.transpose(A::CovarianceSum) = CovarianceSum(transpose(A.left), transpose(A.right))
+Base.adjoint(A::CovarianceSum) = CovarianceSum(adjoint(A.left), adjoint(A.right))
+Base.size(A::CovarianceSum) = size(A.left)
+Base.getindex(A::CovarianceSum, i::Int, j::Int) = A.left[i, j] + A.right[i, j]
+_covariance_matvec(A::CovarianceSum, x) = A.left * x + A.right * x
 
-Scale covariance matrices lazily using `BroadcastArray`.
-"""
-Base.:*(α::Number, A::CovarianceMatrix) = BroadcastArray(*, A, α)
-Base.:*(A::CovarianceMatrix, α::Number) = BroadcastArray(*, A, α)
+struct ScaledCovariance{T, S <: Number, K <: AbstractMatrix} <: ComposedCovariance{T}
+    scale::S
+    matrix::K
+end
 
-"""
-    /(A::CovarianceMatrix, α::Number)
+function ScaledCovariance(α, A)
+    T = Base.promote_op(*, typeof(α), eltype(A))
+    return ScaledCovariance{T, typeof(α), typeof(A)}(α, A)
+end
 
-Divide covariance matrix entries by a scalar lazily.
-"""
-Base.:/(A::CovarianceMatrix, α::Number) = BroadcastArray(/, A, α)
+Base.:*(α::Number, A::CovarianceMatrix) = ScaledCovariance(α, A)
+Base.transpose(A::ScaledCovariance) = ScaledCovariance(A.scale, transpose(A.matrix))
+Base.adjoint(A::ScaledCovariance) = ScaledCovariance(conj(A.scale), adjoint(A.matrix))
+Base.size(A::ScaledCovariance) = size(A.matrix)
+Base.getindex(A::ScaledCovariance, i::Int, j::Int) = A.scale * A.matrix[i, j]
+_covariance_matvec(A::ScaledCovariance, x) = A.scale * (A.matrix * x)
 
-"""
-    +(A::CovarianceMatrix, α::Number)
-    +(α::Number, A::CovarianceMatrix)
+Base.:*(A::CovarianceMatrix, α::Number) = α * A
+Base.:/(A::CovarianceMatrix, α::Number) = inv(α) * A
+Base.:-(A::CovarianceMatrix, B::CovarianceMatrix) = A === B ? zero(eltype(A)) * A : A + (-1) * B
 
-Add a scalar to every entry using `BroadcastArray`.
-"""
+# Scalar offsets act on every entry, including off-diagonal entries.
 Base.:+(A::CovarianceMatrix, α::Number) = BroadcastArray(+, A, α)
 Base.:+(α::Number, A::CovarianceMatrix) = BroadcastArray(+, A, α)
-
-"""
-    -(A::CovarianceMatrix, α::Number)
-    -(α::Number, A::CovarianceMatrix)
-
-Subtract scalars from covariance matrices lazily.
-"""
 Base.:-(A::CovarianceMatrix, α::Number) = BroadcastArray(-, A, α)
 Base.:-(α::Number, A::CovarianceMatrix) = BroadcastArray(-, α, A)
+
+function LinearAlgebra.mul!(y::AbstractVector, A::ComposedCovariance, x::AbstractVector)
+    return mul!(y, A, x, true, false)
+end
+
+function LinearAlgebra.mul!(y::AbstractVector, A::ComposedCovariance, x::AbstractVector, α::Number, β::Number)
+    length(x) == size(A, 2) || throw(DimensionMismatch("input length does not match covariance"))
+    length(y) == size(A, 1) || throw(DimensionMismatch("output length does not match covariance"))
+    z = _covariance_matvec(A, x)
+    # Do not read uninitialised output when β is zero.
+    if iszero(β)
+        y .= α .* z
+    else
+        y .= α .* z .+ β .* y
+    end
+    return y
+end
+
+function Base.:*(A::ComposedCovariance, X::StridedMatrix)
+    size(A, 2) == size(X, 1) || throw(DimensionMismatch("RHS does not match covariance"))
+    Y = Matrix{promote_type(eltype(A), eltype(X))}(undef, size(A, 1), size(X, 2))
+    for j in axes(X, 2)
+        mul!(view(Y, :, j), A, view(X, :, j))
+    end
+    return Y
+end

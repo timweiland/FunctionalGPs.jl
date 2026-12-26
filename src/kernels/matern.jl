@@ -113,7 +113,9 @@ kernel_structure(::HalfIntegerMaternDerivativeEvenKernel) = StationaryKernelTrai
 kernel_structure(::HalfIntegerMaternDerivativeOddKernel) = SignedStationaryKernelTrait()
 
 function half_integer_matern_coefficients(p::Int)
-    coeffs = [Rational(1, 1)]
+    # Denominators grow as (2p-1)!!. Use arbitrary precision before even
+    # intermediate products in the polynomial recurrences overflow Int.
+    coeffs = p <= 8 ? [1 // 1] : [big(1) // 1]
     for i in (p - 1):-1:0
         push!(coeffs, coeffs[end] * 2 * (i + 1) // ((p + i + 1) * (p - i)))
     end
@@ -121,11 +123,13 @@ function half_integer_matern_coefficients(p::Int)
 end
 
 function HalfIntegerMaternKernel(p::Int, lengthscales)
+    p >= 0 || throw(ArgumentError("Matérn order p must be non-negative"))
     ν = p + 1 // 2
     scale_factor = @. sqrt(2 * ν) / lengthscales
     scale_factor = scale_factor .^ 2
     dist = WeightedEuclidean(scale_factor)
-    poly = Polynomial(half_integer_matern_coefficients(p))
+    coefficients = half_integer_matern_coefficients(p)
+    poly = Polynomial(p <= 8 ? coefficients : Float64.(coefficients))
     return HalfIntegerMaternKernel{p, length(lengthscales), typeof(lengthscales), typeof(dist), typeof(poly)}(lengthscales, dist, poly)
 end
 
@@ -137,13 +141,17 @@ end
 (k::HalfIntegerMaternKernel)(x, y) = _exp_poly(k, k.dist(x, y))
 
 function (k::HalfIntegerMaternDerivativeEvenKernel)(x, y)
-    τ = k.base.dist(x, y)
+    diff = only(x) - only(y)
+    # Avoid differentiating sqrt(0) through the metric when the lengthscale
+    # carries AD tangents. The zero-distance limit retains the coefficient's AD.
+    τ = iszero(diff) ? zero(k.coefficient) : k.base.dist(only(x), only(y))
     return k.coefficient * exp(-τ) * k.polynomial(τ)
 end
 
 function (k::HalfIntegerMaternDerivativeOddKernel)(x, y)
-    τ = k.base.dist(x, y)
     diff = only(x) - only(y)
+    iszero(diff) && return zero(k.coefficient)
+    τ = k.base.dist(only(x), only(y))
     if iszero(τ)
         return zero(diff)
     end
