@@ -39,7 +39,7 @@ observations = StackedLinearFunctional([δ, δ ∘ ∂, ∫])
 K = observations(observations(k))
 ```
 
-The analytic paths require `Euclidean()` distance and accept an untransformed
+The analytic 1D paths require `Euclidean()` distance and accept an untransformed
 kernel, `ScaleTransform(s)` (including scalar `with_lengthscale`), or a
 one-element `ARDTransform([s])`. Scales must be finite and positive, with
 lengthscale `ℓ = 1/s`. Lengthscale derivatives propagate through these paths.
@@ -47,7 +47,7 @@ Other metrics, including `SqEuclidean` and `WeightedEuclidean`, are rejected for
 analytic operations rather than replaced with a different metric. General input
 transforms and differentiation with respect to ν are not supported.
 
-For ν = p + 1/2, `PartialDerivative` enforces a maximum **process observation**
+In 1D with ν = p + 1/2, `PartialDerivative` enforces a maximum **process observation**
 order of p on each argument, including when operators are composed. For example,
 Matérn-3/2 supports a first derivative observation but a second derivative
 observation has no finite variance. The lower-level `derivative(k, n, m)`
@@ -59,22 +59,86 @@ Thus `derivative(k, 2, 0)` exists for Matérn-3/2 even though
 Native point evaluation retains the original kernel's metric, scales, and input
 dimension. Supported 1D kernels use the analytic matrix machinery, including safe
 coincident-input limits for lengthscale derivatives; other cases use
-KernelFunctions matrix assembly. A multidimensional radial
-Matérn kernel is **not a tensor product**: multidimensional radial derivatives and
-box integrals are not implemented. To model a separable process, explicitly
-construct `k1 ⊗ k2`; its 1D factors can use the analytic derivative and integral
-machinery. This is a different covariance model from a radial Matérn.
+KernelFunctions matrix assembly.
 
-Covariance construction does not perform inference or factorization. Supported
-1D evaluation and derivative matrices retain stationary or signed-stationary lazy
-representations (Toeplitz on uniform grids where applicable); interval integrals
-remain lazy sums of these matrices. Entries and selected blocks can be requested
-without materializing the full covariance. Point evaluation in multiple dimensions
-or with unsupported metrics/parameters still uses the existing eager `kernelmatrix`
-fallback.
-Derivative evaluation with vector-valued points also retains the existing eager
-fallback; use scalar point collections for the 1D structured path. These are
-limitations for downstream consumers requiring lazy access, not inference steps.
+Scalar 1D evaluation and derivative matrices retain stationary or signed-stationary
+lazy representations (Toeplitz on uniform grids where applicable). Interval
+integrals remain lazy sums of these matrices. Use scalar point collections for
+the structured 1D derivative path.
+
+### Radial Matérn derivatives in multiple dimensions
+
+Use a multi-index with one entry per coordinate. For example,
+`PartialDerivative((1, 1, 0))` differentiates once along each of the first two
+axes in 3D. For left and right operators `A` and `B`, the kernel
+`A(B(k; arg = 2); arg = 1)` gives their cross-covariance. The default is
+`arg = 2`. Operators on the same side accumulate their orders.
+
+| ν | Native kernel | Maximum total order on **each** argument |
+|---|---|---|
+| 3/2 | `Matern32Kernel()` | 1 |
+| 5/2 | `Matern52Kernel()` | 2, including mixed axes |
+| 7/2 | `Matern72Kernel()` when available | 2, including mixed axes |
+
+The same table applies to `MaternKernel(; ν = ...)` and
+`HalfIntegerMaternKernel(p, lengthscales)` with `p = ν - 1/2` an integer.
+Use native Euclidean kernels directly or with a single `ScaleTransform(s)`
+or `ARDTransform(s)`. Equivalently, `with_lengthscale` takes a scalar or
+one lengthscale per coordinate. For `HalfIntegerMaternKernel`, supply one
+lengthscale per coordinate directly. Scales and lengthscales must be finite
+and positive. Other metrics and transforms are unsupported. Third-order
+observations for ν = 7/2 are outside this implementation.
+
+Pass an explicit vector of real coordinate vectors to `EvaluationFunctional`.
+For `kernel_evaluate_evaluate` with a partial derivative kernel, a matrix
+with one point per row is also accepted. Use explicit points in place of
+`FactorizedGrid` for radial derivatives.
+
+Derivatives use the scaled Euclidean distance and analytical limits at repeated
+points. Odd total derivatives vanish there. With unit variance and lengthscale
+`ℓᵢ`, the variance of a first partial along axis `i` is
+`ν / ((ν - 1) * ℓᵢ^2)`. Radial box integrals remain unsupported. For a
+separable process with factorwise derivatives and integrals, construct
+`k1 ⊗ k2` explicitly. This changes the covariance model.
+
+### Interior Laplacians and boundary normals
+
+On the unit disk, the outward unit normal equals the boundary point. The
+following example assembles both observation types at irregularly spaced
+locations. The same Laplacian can be written as
+`PartialDerivative((2, 0)) + PartialDerivative((0, 2))`.
+
+```julia
+using AbstractGPs: GP
+using FunctionalGPs, KernelFunctions, LinearAlgebra, Statistics
+
+X = [[-0.4, 0.1], [0.2, 0.5], [0.1, -0.3]]
+Y = [[cos(t), sin(t)] for t in (0.0, 0.8, 2.4, 4.7)]
+Δ = LinearDifferentialOperator{1}(Dict(1 => Dict((2, 0) => 1.0, (0, 2) => 1.0)))
+interior = EvaluationFunctional(X) ∘ Δ
+boundary = DirectionalDerivativeFunctional(Y, Y)
+k = with_lengthscale(Matern52Kernel(), 0.7)
+fg = FunctionalGaussian(GP(k); interior, boundary)
+
+K = cov(fg, :interior, :boundary)
+@assert size(K) == (3, 4)
+@assert K[1, 2] ≈ cov(fg, :boundary, :interior)[2, 1]
+variances = diag(cov(fg, :interior))
+weighted = K * ones(length(Y))
+```
+
+For a shared direction use, for example,
+`DirectionalDerivativeFunctional(X, [2.0, 0.0])` for twice the horizontal
+derivative. Directions are **not normalized**. The functional sums sparse
+diagonal maps of coordinate partials. Derivative covariance blocks support
+lazy indexing, diagonal extraction and matrix-vector products. A full matvec
+still visits all point pairs. Ordinary native multidimensional value-only
+blocks retain KernelFunctions matrix assembly. No inference or factorization
+is needed to access these blocks.
+
+```@docs
+DirectionalDerivativeFunctional
+```
 
 ### Derivative Kernels
 
