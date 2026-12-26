@@ -82,7 +82,10 @@ function (stacked::StackedLinearFunctional)(pv_stack::StackedPVCrosscov)
     ]
 
     # Convert to BlockMatrix using mortar with proper shape
-    return mortar(blocks)
+    # For arg=1 the pinned random variables index block rows, and the
+    # functionals applied here index block columns. Each block is already in
+    # that orientation, so permute only the block grid (not the blocks).
+    return mortar(randvar_arg(pv_stack) == 2 ? blocks : permutedims(blocks))
 end
 
 """

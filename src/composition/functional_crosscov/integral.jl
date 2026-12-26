@@ -13,7 +13,9 @@ function (ℒ::VectorizedLebesgueIntegral{Interval{T}})(pv::IntegralPVCrosscov) 
     if ℒ.domains === pv.domains
         return kernel_integrate_integrate(pv.k, pv.domains)
     end
-    return kernel_integrate_integrate(pv.k, ℒ.domains, pv.domains)
+    return randvar_arg(pv) == 2 ?
+        kernel_integrate_integrate(pv.k, ℒ.domains, pv.domains) :
+        kernel_integrate_integrate(pv.k, pv.domains, ℒ.domains)
 end
 
 # Apply to TensorProductCrosscov with box domains

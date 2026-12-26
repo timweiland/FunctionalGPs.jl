@@ -22,12 +22,16 @@ end
     domains_left = [Interval(-0.1, 0.2), Interval(0.2, 0.5), Interval(0.5, 0.9)]
     domains_right = [Interval(0.0, 0.3), Interval(0.3, 0.7)]
 
-    # Test two different domains
-    pv = IntegralPVCrosscov(k, domains_right, 1)
+    # Pin columns (arg=2), then integrate rows over the left domains.
+    pv = IntegralPVCrosscov(k, domains_right, 2)
     ℒ = VectorizedLebesgueIntegral(domains_left)
     lazy = ℒ(pv)
     dense = Matrix(kernel_integrate_integrate(k, domains_left, domains_right))
     @test Matrix(lazy) ≈ dense atol = 1.0e-9 rtol = 1.0e-7
+
+    # Pin rows instead: the rectangular covariance must reverse orientation.
+    pv_rows = IntegralPVCrosscov(k, domains_right, 1)
+    @test Matrix(ℒ(pv_rows)) ≈ transpose(dense) atol = 1.0e-9 rtol = 1.0e-7
 
     # Test same domains (symmetric case)
     pv_same = IntegralPVCrosscov(k, domains_left, 1)

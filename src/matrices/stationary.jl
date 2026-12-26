@@ -136,8 +136,9 @@ function LinearAlgebra.mul!(
             nj = @view K.norms_right[J]
             vJ = @view v[J]
 
-            gram = similar(K.scaled_left, T, length(I), length(J))
-            LinearAlgebra.mul!(gram, Xi, Xj', one(T), zero(T))
+            # Direct differences avoid cancellation for nearby 1D points far
+            # from the origin. Keep the tiled Gram product for higher dimensions.
+            gram = size(Xi, 2) == 1 ? nothing : Xi * Xj'
 
             tmp = similar(K.norms_left, T, length(I))
             fill!(tmp, zero(T))
@@ -146,7 +147,7 @@ function LinearAlgebra.mul!(
                 njj = nj[jj]
                 vjj = vJ[jj]
                 @inbounds for ii in 1:length(I)
-                    r2 = ni[ii] + njj - 2 * gram[ii, jj]
+                    r2 = gram === nothing ? abs2(Xi[ii, 1] - Xj[jj, 1]) : ni[ii] + njj - 2 * gram[ii, jj]
                     r2 = ifelse(r2 < zero(T), zero(T), r2)
                     tmp[ii] += K.kernel_map(r2) * vjj
                 end
@@ -194,7 +195,7 @@ evaluated on the rescaled inputs and the diagonal jitter is applied when
 function Base.getindex(K::StationaryKernelMatrix{T}, i::Int, j::Int) where {T}
     Xi = @view K.scaled_left[i, :]
     Xj = @view K.scaled_right[j, :]
-    d2 = K.norms_left[i] + K.norms_right[j] - 2 * dot(Xi, Xj)
+    d2 = length(Xi) == 1 ? abs2(Xi[1] - Xj[1]) : K.norms_left[i] + K.norms_right[j] - 2 * dot(Xi, Xj)
     d2 = ifelse(d2 < zero(T), zero(T), d2)
     value = K.kernel_map(d2)
     if K.jitter != zero(T) && K.scaled_left === K.scaled_right && i == j
@@ -207,8 +208,7 @@ end
     getindex(K::StationaryKernelMatrix, rows, cols)
 
 Extract a rectangular block defined by integer index vectors `rows` and `cols`.
-The method avoids materialising the full matrix by reusing block GEMM
-operations on the scaled inputs.
+Use direct differences in 1D and a Gram matrix for higher dimensions.
 """
 function Base.getindex(
         K::StationaryKernelMatrix{T},
@@ -220,14 +220,11 @@ function Base.getindex(
     ni = @view K.norms_left[rows]
     nj = @view K.norms_right[cols]
 
-    gram = similar(K.scaled_left, T, length(rows), length(cols))
-    LinearAlgebra.mul!(gram, Xi, Xj', -2, zero(T))
-    gram .+= ni .+ nj'
-    block = K.kernel_map.(gram)
+    block = _stationary_block(K.kernel_map, Xi, Xj, ni, nj)
 
-    if K.scaled_left === K.scaled_right && rows === cols && K.jitter != zero(T)
-        diagindices = LinearAlgebra.diagind(block)
-        block[diagindices] .+= K.jitter
+    if K.scaled_left === K.scaled_right && K.jitter != zero(T)
+        # A reordered or repeated selection can move diagonal entries.
+        block .+= K.jitter .* (rows .== transpose(cols))
     end
     return block
 end
@@ -239,15 +236,21 @@ Materialise the full covariance matrix corresponding to `K`. The method keeps
 all computation on the same device as `K` by leveraging GEMM calls.
 """
 function Base.Matrix(K::StationaryKernelMatrix{T}) where {T <: Real}
-    n_rows, n_cols = size(K)
-    gram = similar(K.scaled_left, T, n_rows, n_cols)
-    LinearAlgebra.mul!(gram, K.scaled_left, K.scaled_right', -2, zero(T))
-    gram .+= K.norms_left .+ K.norms_right'
-    values = K.kernel_map.(gram)
+    values = _stationary_block(K.kernel_map, K.scaled_left, K.scaled_right, K.norms_left, K.norms_right)
 
     if K.jitter != zero(T) && K.scaled_left === K.scaled_right
         diagindices = LinearAlgebra.diagind(values)
         values[diagindices] .+= K.jitter
     end
     return values
+end
+
+function _stationary_block(f, X, Y, nx, ny)
+    if size(X, 2) == 1
+        return f.(abs2.(X .- transpose(Y)))
+    end
+    gram = similar(X, eltype(X), size(X, 1), size(Y, 1))
+    LinearAlgebra.mul!(gram, X, Y', -2, zero(eltype(X)))
+    gram .+= nx .+ ny'
+    return f.(gram)
 end
