@@ -87,7 +87,16 @@ end
 # --- Composition / sum / tensor product ----------------------------------------
 
 get_coordinates(L::LinFctlLinFuncOpConcat) = get_coordinates(L.linfctl)
-get_coordinates(L::SumLinearFunctional) = get_coordinates(first(summands(L)))
+get_coordinates(L::ScaledLinearFunctional) = get_coordinates(L.linfctl)
+function get_coordinates(L::SumLinearFunctional)
+    points = map(get_coordinates, summands(L))
+    allequal(points) || throw(ArgumentError("supply explicit vecchia coordinates for sums at different locations"))
+    return first(points)
+end
+
+function get_coordinates(::LinearMapFunctional)
+    throw(ArgumentError("supply vecchia coordinates for each mapped output via coordinates = (; block_name = X)"))
+end
 
 function get_coordinates(L::TensorProductFunctional)
     factors = L.factors

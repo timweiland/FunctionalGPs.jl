@@ -12,6 +12,7 @@ using GaussianMarkovRandomFields:
     reverse_maximin_ordering, sparsity_pattern_from_ordering,
     sparse_approximate_cholesky, sparse_approximate_cholesky!,
     form_supernodes, PermutedMatrix, GMRFMetadata, MetaGMRF, GMRF
+using Statistics: mean, cov
 using LinearAlgebra
 using SparseArrays
 
@@ -128,7 +129,7 @@ function _stitch_global_ordering(
 end
 
 """
-    vecchia(fg::FunctionalGaussian; ρ = 2.0, λ = 1.5, ordering = :integrals_coarsest)
+    vecchia(fg::FunctionalGaussian; ρ = 2.0, λ = 1.5, ordering = :integrals_coarsest, coordinates = (;))
 
 Build a `MetaGMRF{NamedBlockMetadata}` approximating `fg` via KL-optimal
 sparse Cholesky.
@@ -138,6 +139,9 @@ The named-block layout of `fg` is preserved: the resulting object exposes
 `FunctionalGaussian`.
 
 # Keyword arguments
+- `coordinates`: named overrides for ordering, e.g. `(; averages = [0.2 0.7])`.
+  Supply a finite real `d × n` matrix with one column per output in each
+  mapped block. All blocks must share the same spatial dimension.
 - `ρ`: sparsity radius (larger ⇒ denser, more accurate).
 - `λ`: supernodal clustering threshold; pass `nothing` for the simplicial
   factorisation.
@@ -149,14 +153,30 @@ function FunctionalGPs.vecchia(
         ρ::Real = 2.0,
         λ::Union{Real, Nothing} = 1.5,
         ordering::OrderingStrategy = :integrals_coarsest,
+        coordinates::NamedTuple = (;),
     )
     names = collect(keys(fg))
     funcs = [getfield(fg, :linfuncs)[n] for n in names]
     n_blocks = length(names)
 
     categories = FunctionalCategory[functional_category(L) for L in funcs]
-    X_blocks = Matrix{Float64}[get_coordinates(L) for L in funcs]
     block_indices = UnitRange{Int}[block_range(fg, n) for n in names]
+
+    for name in keys(coordinates)
+        name in names || throw(ArgumentError("unknown coordinate block :$name"))
+    end
+    X_blocks = map(names, funcs, block_indices) do name, L, indices
+        isempty(indices) && throw(ArgumentError("cannot order empty block :$name"))
+        X = haskey(coordinates, name) ? coordinates[name] : get_coordinates(L)
+        X isa AbstractMatrix{<:Real} || throw(ArgumentError("coordinates for :$name must be a real matrix"))
+        size(X, 1) > 0 && size(X, 2) == length(indices) ||
+            throw(DimensionMismatch("expected a d × $(length(indices)) coordinate matrix for :$name"))
+        points = convert(Matrix{Float64}, X)
+        all(isfinite, points) || throw(ArgumentError("coordinates for :$name must be finite"))
+        return points
+    end
+    allequal(size(X, 1) for X in X_blocks) ||
+        throw(DimensionMismatch("all blocks must have the same spatial dimension"))
 
     # Per-block maximin orderings.
     P_blocks = Vector{Vector{Int}}(undef, n_blocks)
@@ -173,14 +193,18 @@ function FunctionalGPs.vecchia(
     # Global coordinates in the FunctionalGaussian's natural order.
     X_global = hcat(X_blocks...)
 
-    # Joint covariance from the FunctionalGaussian; symmetrise.
-    K = Symmetric(Matrix(cov(fg)))
+    # Both local solvers index K_P[I, I]. Keep the same upper triangle as
+    # the dense bridge and let PermutedMatrix translate only those indices.
+    K = Symmetric(cov(fg))
 
     S = sparsity_pattern_from_ordering(X_global, P_global, ℓ_global, Float64(ρ))
     K_P = PermutedMatrix(K, P_global)
     if λ === nothing
-        sparse_approximate_cholesky!(K_P, S)
-        L = S
+        # The geometry-only pattern has Float64 placeholders. Widen it for
+        # kernels with e.g. Dual parameters before writing the local solves.
+        T = promote_type(eltype(K), eltype(S))
+        L = convert(SparseMatrixCSC{T, Int}, S)
+        sparse_approximate_cholesky!(K_P, L)
     else
         sc = form_supernodes(S, P_global, ℓ_global; λ = Float64(λ))
         L = sparse_approximate_cholesky(K_P, sc)
@@ -190,10 +214,7 @@ function FunctionalGPs.vecchia(
     P_inv = invperm(P_global)
     Q = Q_perm[P_inv, P_inv]
 
-    n_total = sum(length, block_indices)
-    # Use the kernel-induced eltype so the mean propagates ForwardDiff Duals
-    # (or any other AD eltype) when the kernel is parameterised by a hyperparam.
-    inner = GMRF(zeros(eltype(Q), n_total), Q)
+    inner = GMRF(Vector(mean(fg)), Q)
     md = NamedBlockMetadata(NamedTuple{Tuple(names)}(Tuple(block_indices)))
     return MetaGMRF(inner, md)
 end

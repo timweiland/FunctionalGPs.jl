@@ -15,9 +15,7 @@
 # applied to a zero crosscov leaves it unchanged.
 
 function _zero_pv_matrix(ℒ, pv::ZeroPVCrosscov)
-    n = randvar_length(pv)
-    m = prod(output_shape(ℒ))
-    return pv.randvar_arg == 1 ? zeros(n, m) : zeros(m, n)
+    return _zero_pv_matrix(pv, prod(output_shape(ℒ)))
 end
 
 # Composite functionals applied to the zero kernel → zero crosscov.
@@ -27,8 +25,8 @@ end
     ZeroPVCrosscov(output_shape(ℒ), arg)
 (ℒ::AbstractLinFctlLinFuncOpConcat)(::ZeroKernel; arg::Integer = 2) =
     ZeroPVCrosscov(output_shape(ℒ), arg)
-(ℒ::StackedLinearFunctional)(::ZeroKernel; arg::Integer = 2) =
-    ZeroPVCrosscov(output_shape(ℒ), arg)
+(ℒ::StackedLinearFunctional)(k::ZeroKernel; arg::Integer = 2) =
+    StackedPVCrosscov([L(k; arg = arg) for L in ℒ.linfunctionals])
 
 # Composite functionals applied to the zero crosscov → zero matrix.
 (ℒ::AbstractSumLinearFunctional)(pv::ZeroPVCrosscov) = _zero_pv_matrix(ℒ, pv)

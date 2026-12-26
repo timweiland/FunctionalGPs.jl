@@ -1,3 +1,5 @@
+using SparseArrays: spzeros
+
 export ZeroPVCrosscov
 
 """
@@ -23,7 +25,10 @@ randvar_batch_size(pv::ZeroPVCrosscov) = pv.batch_size
 randvar_arg(pv::ZeroPVCrosscov) = pv.randvar_arg
 
 function kernelmatrix(pv::ZeroPVCrosscov, X::AbstractVector)
+    return _zero_pv_matrix(pv, length(X))
+end
+
+function _zero_pv_matrix(pv::ZeroPVCrosscov, m::Integer)
     n = randvar_length(pv)
-    m = length(X)
-    return pv.randvar_arg == 1 ? zeros(n, m) : zeros(m, n)
+    return pv.randvar_arg == 1 ? spzeros(n, m) : spzeros(m, n)
 end

@@ -31,6 +31,7 @@ include("kernels/test_multioutput.jl")
 
 # === Matrices ===
 include("matrices/test_khatri_rao.jl")
+include("matrices/test_lazy_covariance.jl")
 
 # === Crosscov ===
 include("crosscov/test_scale.jl")
@@ -69,6 +70,7 @@ include("test_notation.jl")
 
 # === Vecchia / GMRF bridge ===
 include("test_vecchia.jl")
+include("test_lazy_vecchia.jl")
 
 # === Integration tests ===
 include("test_sin_regression.jl")

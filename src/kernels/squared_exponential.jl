@@ -94,8 +94,8 @@ struct SEDerivativeOddKernel{TK, TP, TC, TS} <: KernelFunctions.Kernel
 end
 
 # Trait registrations
-kernel_structure(::SqExponentialKernel) = StationaryKernelTrait()
-kernel_structure(::TransformedKernel{<:SqExponentialKernel, <:ScaleTransform}) = StationaryKernelTrait()
+kernel_structure(::SqExponentialKernel{<:Euclidean}) = StationaryKernelTrait()
+kernel_structure(k::TransformedKernel{<:SqExponentialKernel, <:ScaleTransform}) = kernel_structure(k.kernel)
 kernel_structure(::SEDerivativeEvenKernel) = StationaryKernelTrait()
 kernel_structure(::SEDerivativeOddKernel) = SignedStationaryKernelTrait()
 

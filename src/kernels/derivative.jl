@@ -115,10 +115,20 @@ function Base.isapprox(k1::DerivativeKernel1D, k2::DerivativeKernel1D)
         k1.derivative_kernel ≈ k2.derivative_kernel
 end
 
+# The pairwise fallback no longer calls the scalar kernel during assembly.
+# Retain the 1D contract even for vectors of coordinate vectors.
+_check_derivative_points(X) = nothing
+function _check_derivative_points(X::AbstractVector{<:AbstractVector})
+    return all(x -> length(x) == 1, X) || throw(ArgumentError("1D derivatives require one coordinate per point"))
+end
+
 function kernel_evaluate_evaluate(k::DerivativeKernel1D, X)
+    _check_derivative_points(X)
     return kernel_evaluate_evaluate(k.derivative_kernel, X)
 end
 
 function kernel_evaluate_evaluate(k::DerivativeKernel1D, X1, X2)
+    _check_derivative_points(X1)
+    _check_derivative_points(X2)
     return kernel_evaluate_evaluate(k.derivative_kernel, X1, X2)
 end

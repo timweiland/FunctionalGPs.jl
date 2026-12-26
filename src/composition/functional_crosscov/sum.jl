@@ -1,7 +1,7 @@
 # SumLinearFunctional applied to PVCrosscovs → creates matrices
 
 function _sum_crosscov_impl(op::AbstractSumLinearFunctional, x, args...; kwargs...)
-    return sum([summand(x, args...; kwargs...) for summand in summands(op)])
+    return mapreduce(L -> L(x, args...; kwargs...), _add_covariances, summands(op))
 end
 
 # Apply to generic ProcessVectorCrossCovariance

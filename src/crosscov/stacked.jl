@@ -85,11 +85,11 @@ function kernelmatrix(pv::StackedPVCrosscov, X::AbstractVector)
     if randvar_arg(pv) == 1
         # Randvar on rows: blocks have shape (n_randvar_i × length(X))
         # Stack vertically (n×1 block column)
-        return mortar(reshape(blocks, :, 1))
+        return _covariance_mortar(reshape(blocks, :, 1))
     else
         # Randvar on columns: blocks have shape (length(X) × n_randvar_i)
         # Stack horizontally (1×n block row)
-        return mortar(reshape(blocks, 1, :))
+        return _covariance_mortar(reshape(blocks, 1, :))
     end
 end
 
