@@ -74,20 +74,27 @@ axes in 3D. For left and right operators `A` and `B`, the kernel
 `A(B(k; arg = 2); arg = 1)` gives their cross-covariance. The default is
 `arg = 2`. Operators on the same side accumulate their orders.
 
-| ν | Native kernel | Maximum total order on **each** argument |
+For every nonnegative integer `p`, a radial Matérn with `ν = p + 1/2` supports
+**total order at most p on each argument**. This is the mean-square
+smoothness requirement for observing a derivative of the process. For example,
+`(2, 1)` is third order, so a Matérn-7/2 supports this observation on both
+sides of a covariance. Chaining one more partial on either side would require
+at least Matérn-9/2. Matérn-1/2 supports values only.
+
+| ν | KernelFunctions constructor | Maximum order per argument |
 |---|---|---|
 | 3/2 | `Matern32Kernel()` | 1 |
-| 5/2 | `Matern52Kernel()` | 2, including mixed axes |
-| 7/2 | `Matern72Kernel()` when available | 2, including mixed axes |
+| 5/2 | `Matern52Kernel()` | 2 |
+| 7/2 | `Matern72Kernel()` when available | 3 |
+| 9/2 | `MaternKernel(; ν = 4.5)` | 4 |
+| p + 1/2 | `MaternKernel(; ν = p + 0.5)` | p |
 
-The same table applies to `MaternKernel(; ν = ...)` and
-`HalfIntegerMaternKernel(p, lengthscales)` with `p = ν - 1/2` an integer.
+`HalfIntegerMaternKernel(p, lengthscales)` supports the same orders.
 Use native Euclidean kernels directly or with a single `ScaleTransform(s)`
 or `ARDTransform(s)`. Equivalently, `with_lengthscale` takes a scalar or
 one lengthscale per coordinate. For `HalfIntegerMaternKernel`, supply one
 lengthscale per coordinate directly. Scales and lengthscales must be finite
-and positive. Other metrics and transforms are unsupported. Third-order
-observations for ν = 7/2 are outside this implementation.
+and positive. Other metrics and transforms are unsupported.
 
 Pass an explicit vector of real coordinate vectors to `EvaluationFunctional`.
 For `kernel_evaluate_evaluate` with a partial derivative kernel, a matrix
@@ -100,6 +107,14 @@ points. Odd total derivatives vanish there. With unit variance and lengthscale
 `ν / ((ν - 1) * ℓᵢ^2)`. Radial box integrals remain unsupported. For a
 separable process with factorwise derivatives and integrals, construct
 `k1 ⊗ k2` explicitly. This changes the covariance model.
+
+The derivative kernel precomputes the Cartesian terms and polynomial
+coefficients. For combined multi-index `α`, there are
+`prod(1 + div(a, 2) for a in α)` terms. High orders across many axes can
+therefore be expensive. Even with exact coefficient construction, high
+derivatives can overflow or lose precision when terms of opposite sign nearly
+cancel. Use `BigFloat` points and lengthscales when checking large orders.
+There is no small-distance cutoff.
 
 ### Interior Laplacians and boundary normals
 
@@ -138,6 +153,34 @@ is needed to access these blocks.
 
 ```@docs
 DirectionalDerivativeFunctional
+```
+
+### Biharmonic observations
+
+The biharmonic operator applies the Laplacian twice. It requires a fourth
+derivative observation on each argument, so its self-covariance uses eighth
+derivatives of the kernel. A Matérn-9/2 is sufficient.
+
+```julia
+using AbstractGPs: GP
+using FunctionalGPs, LinearAlgebra, Statistics
+
+X = [[-0.4, 0.1], [0.2, 0.5], [0.1, -0.3]]
+Y = [[cos(t), sin(t)] for t in (0.0, 0.8, 2.4, 4.7)]
+k = HalfIntegerMaternKernel(4, [1.0, 1.0])
+Δ² = PartialDerivative((4, 0)) + 2 * PartialDerivative((2, 2)) + PartialDerivative((0, 4))
+fg = FunctionalGaussian(GP(k);
+    values = EvaluationFunctional(X),
+    interior = EvaluationFunctional(X) ∘ Δ²,
+    boundary = DirectionalDerivativeFunctional(Y, Y),
+)
+
+A = cov(fg, :interior)
+C = cov(fg, :interior, :values)
+N = cov(fg, :interior, :boundary)
+@assert diag(A) ≈ fill(9^4 * (2 * 4 * 6 * 8) / (7 * 5 * 3), length(X))
+@assert diag(C) ≈ fill(9^2 * (2 * 4) / (7 * 5), length(X))
+@assert N[1, 2] ≈ cov(fg, :boundary, :interior)[2, 1]
 ```
 
 ### Derivative Kernels
