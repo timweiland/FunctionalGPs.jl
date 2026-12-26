@@ -52,6 +52,7 @@ include("operators/test_identity.jl")
 # === Functionals ===
 include("functionals/test_linear_functional.jl")
 include("functionals/test_linear_map.jl")
+include("functionals/test_quadrature.jl")
 include("functionals/test_scale.jl")
 include("functionals/test_sum.jl")
 include("functionals/test_concatenate.jl")
