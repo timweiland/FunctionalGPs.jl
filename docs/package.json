@@ -5,12 +5,15 @@
     "docs:preview": "vitepress preview build/.documenter"
   },
   "dependencies": {
-    "@mdit/plugin-mathjax": "^0.24.1",
-    "@nolebase/vitepress-plugin-enhanced-readabilities": "^2.14.0",
+    "@mathjax/src": "^4.1.2",
+    "@mdit/plugin-tex": "^0.24.1",
+    "@nolebase/vitepress-plugin-enhanced-readabilities": "~2.18.2",
     "markdown-it": "^14.1.0",
     "markdown-it-footnote": "^4.0.0",
-    "markdown-it-mathjax3": "^4.3.2",
-    "vitepress-plugin-tabs": "^0.6.0"
+    "vitepress-plugin-tabs": "^0.8.0"
+  },
+  "overrides": {
+    "@nolebase/ui": "~2.18.2"
   },
   "name": "docs",
   "version": "1.0.0",
