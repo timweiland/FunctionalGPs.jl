@@ -176,6 +176,28 @@ be multiplied and sampled, but differentiating `AbstractGPs.CustomMean`
 is unsupported. See the [heterogeneous diffusion example](https://github.com/timweiland/FunctionalGPs.jl/blob/main/examples/heterogeneous_diffusion.jl)
 for a comparison against sampled maps on the full joint covariance.
 
+#### Weighting selected outputs
+
+For a multi-output kernel, apply `Select(i)` first on each argument.
+Each selected scalar field can have its own coefficient. For example, the
+following observations mix two independent outputs as `x u₁ + (1-x) u₂`
+and differentiate the first weighted output as `u₁ + x ∂ₓu₁`.
+
+```julia
+using FunctionalGPs, AbstractGPs, KernelFunctions
+
+E = EvaluationFunctional([0.0, 0.3, 0.8])
+M = MultiplyBy(identity; derivative = (x, α) -> α == (1,) ? one(x) : zero(x))
+mixed = (E ∘ M ∘ Select(1)) + (E ∘ MultiplyBy(x -> 1 - x) ∘ Select(2))
+slope = E ∘ PartialDerivative((1,)) ∘ M ∘ Select(1)
+prior = GP(BlockDiagonalKernel(SqExponentialKernel(), Matern32Kernel()))
+joint = FunctionalGaussian(prior; mixed, slope)
+cross = cov(joint, :mixed, :slope)
+```
+
+The coefficient acts on the selected output only. Applying `MultiplyBy`
+directly to an unselected multi-output field raises an error.
+
 ## Combining Functionals
 
 Functionals can be combined using three operators:

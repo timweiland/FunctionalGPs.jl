@@ -223,3 +223,82 @@ end
     @test_throws ArgumentError (PartialDerivative((-1,)) ∘ B)(k)
     @test_throws DimensionMismatch (L ∘ PartialDerivative((1, 0)) ∘ B)(k)
 end
+
+# Two correlated outputs with a nonzero scalar cross block. This exercises the
+# MultiOutputKernel interface independently of any particular mixing model.
+struct CoefficientPairKernel{K <: Kernel} <: MultiOutputKernel
+    kernel::K
+end
+FunctionalGPs.n_outputs(::CoefficientPairKernel) = 2
+FunctionalGPs._block(k::CoefficientPairKernel, p::Int, q::Int) =
+    p == q ? k.kernel : 0.4 * k.kernel
+
+@testset "MultiplyBy after Select" begin
+    X, Y = [-0.7, 0.0, 0.6], [-0.2, 0.4]
+    L, R = EvaluationFunctional(X), EvaluationFunctional(Y)
+    D = PartialDerivative((1,))
+    M = MultiplyBy(identity; derivative = (x, α) -> α == (1,) ? one(x) : zero(x))
+    b(x) = 1 - x^2
+    N = MultiplyBy(b)
+    k, h = SqExponentialKernel(), Matern32Kernel()
+    independent = BlockDiagonalKernel(k, h)
+    correlated = CoefficientPairKernel(k)
+    U, V = Select(1), Select(2)
+    A, B = L ∘ M ∘ U, R ∘ N ∘ V
+    K = Matrix(L(R(k)))
+    cross = Diagonal(X) * (0.4K) * Diagonal(b.(Y))
+
+    @test Matrix(A(B(correlated))) ≈ cross
+    @test Matrix(B(A(correlated; arg = 1))) ≈ cross
+    @test Matrix(B(A(correlated))) ≈ cross'
+    @test Matrix(A(B(correlated; arg = 1))) ≈ cross'
+    @test iszero(A(B(independent)))
+    @test iszero(B(A(independent)))
+    for arg in (1, 2)
+        pinned = M(U(correlated; arg); arg)
+        resolved = V(pinned; arg = 3 - arg)
+        @test resolved(X[1], Y[1]) ≈ 0.4 * (arg == 1 ? X[1] : Y[1]) * K[1, 1]
+        @test_throws ArgumentError N(pinned; arg = 3 - arg)
+        @test_throws DomainError N(pinned; arg = 0)
+    end
+    @test_throws ArgumentError M(independent)
+    @test_throws ArgumentError M(L(independent))
+    @test_throws ArgumentError M(B(independent))
+
+    # (x u)' = u + x u' and (x (x u)')' = u + 3x u' + x² u''.
+    slope = L ∘ D ∘ M ∘ U
+    twice = L ∘ D ∘ M ∘ D ∘ M ∘ U
+    first_ref = L + Diagonal(X) * (L ∘ D)
+    second_ref = L + Diagonal(3X) * (L ∘ D) +
+        Diagonal(X .^ 2) * (L ∘ PartialDerivative((2,)))
+    for (op, ref) in ((slope, first_ref), (twice, second_ref))
+        expected = 0.4 * Matrix(ref(R(k))) * Diagonal(b.(Y))
+        @test Matrix(op(B(correlated))) ≈ expected
+        @test Matrix(B(op(correlated; arg = 1))) ≈ expected
+        @test Matrix(op(op(independent))) ≈ Matrix(ref(ref(k)))
+    end
+    @test_throws "derivative (1,)" (R ∘ D ∘ N ∘ V)(B(independent))
+
+    mixed = A + (L ∘ N ∘ V)
+    joint = FunctionalGaussian(GP(independent); mixed, slope, second = B)
+    W, Z = Diagonal(X), Diagonal(b.(X))
+    @test Matrix(cov(joint, :mixed)) ≈ W * Matrix(L(L(k))) * W + Z * Matrix(L(L(h))) * Z
+    @test Matrix(cov(joint, :mixed, :slope)) ≈ W * Matrix(L(first_ref(k)))
+    @test Matrix(cov(joint, :mixed, :second)) ≈ Z * Matrix(L(R(h))) * Diagonal(b.(Y))
+    @test iszero(cov(joint, :second, :slope))
+
+    counted = CoefficientCountingKernel(Ref(0))
+    points = collect(range(-1.0, 1.0; length = 4096))
+    E = EvaluationFunctional(points)
+    weighted = E ∘ N ∘ U
+    fg = FunctionalGaussian(GP(BlockDiagonalKernel(counted, h)); weighted, second = B)
+    C = cov(fg, :weighted)
+    @test counted.calls[] == 0
+    @test C isa FunctionalGPs.LinearMapCovariance
+    @test iszero(cov(fg, :weighted, :second))
+    @test C[1, 2] == 0
+    @test counted.calls[] == 0
+    x, y = points[7], points[123]
+    @test C[7, 123] ≈ b(x) * exp(-(x - y)^2) * b(y)
+    @test counted.calls[] == 1
+end
