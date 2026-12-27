@@ -108,6 +108,74 @@ using FunctionalGPs
 δ_dx = δ ∘ ∂x  # Evaluate the first derivative
 ```
 
+### Spatially varying coefficients
+
+[`MultiplyBy`](@ref) multiplies a scalar field by a deterministic real
+coefficient. Pass a constant or a callable taking the same scalar or vector
+as the field. For advection, the coefficient multiplies the derivative and
+only its values are needed.
+
+```julia
+using FunctionalGPs, AbstractGPs, KernelFunctions
+
+X = [[-0.4, 0.1], [0.2, 0.5], [0.8, -0.3]]
+δ = EvaluationFunctional(X)
+Dx, Dy = PartialDerivative((1, 0)), PartialDerivative((0, 1))
+advection = MultiplyBy(x -> -x[2]) ∘ Dx + MultiplyBy(x -> x[1]) ∘ Dy
+prior = GP(Matern52Kernel())
+joint = FunctionalGaussian(prior; values = δ, transport = δ ∘ advection)
+cross = cov(joint, :values, :transport)
+```
+
+Order matters. `A ∘ Dx` gives `a ∂₁u`, while `Dx ∘ A` gives
+`a ∂₁u + (∂₁a) u`. For the latter, supply `derivative(x, α)` for the
+coefficient. The tuple `α` counts derivatives along each coordinate, so
+`(2, 1)` requests two derivatives in the first coordinate and one in the
+second. A scalar input uses a one-element tuple such as `(1,)`.
+The product rule can request every nonzero sub-index up to the applied
+partial, including mixed partials. Return a finite real number, including
+zero for a known vanishing derivative. Return `nothing` for an unavailable
+order to get an error identifying the missing index. Real constants have
+exact zero derivatives. The package performs no numerical differentiation.
+
+For diffusion with `κ(x) = 1 + x[1]^2`, the negative divergence of the flux
+is `-κ Δu - 2x[1] ∂₁u`. In two dimensions, [`Laplacian`](@ref) sums the two
+pure second partials. Both expressions below give the same covariance.
+
+```julia
+using FunctionalGPs, AbstractGPs, KernelFunctions
+
+Dx, Dy = PartialDerivative((1, 0)), PartialDerivative((0, 1))
+κ(x) = 1 + x[1]^2
+dκ(x, α) = α == (1, 0) ? 2x[1] : α == (0, 1) ? zero(x[1]) : nothing
+A = MultiplyBy(κ; derivative = dκ)
+diffusion = -sum(D -> D ∘ A ∘ D, (Dx, Dy))
+expanded = -(A ∘ Laplacian(2)) - MultiplyBy(x -> 2x[1]) ∘ Dx
+δ = EvaluationFunctional([[0.3, 0.1], [-0.4, 0.7]])
+k = Matern52Kernel()
+@assert Matrix((δ ∘ diffusion)(δ(k))) ≈ Matrix((δ ∘ expanded)(δ(k)))
+
+path = LineIntegral([0.0, 0.0], [1.0, 0.5]; panels = 4)
+joint = FunctionalGaussian(GP(k); values = δ, integrated = path ∘ diffusion)
+cross = cov(joint, :values, :integrated)
+```
+
+[`QuadratureFunctional`](@ref) and [`LineIntegral`](@ref) evaluate the
+operated field at the nodes before applying the quadrature weights.
+Analytic integration of a spatial coefficient is unsupported. If you have
+already sampled the coefficient, use `Diagonal(κ.(X)) * (δ ∘ Dx)` with
+`LinearAlgebra`. The sampled weights are fixed and never differentiated.
+Evaluation uses diagonal maps over the underlying covariance, retaining
+its native products. Coefficients should be deterministic and inputs
+should be treated as fixed.
+
+The kernel must support the requested field derivatives on each argument.
+For example, Matérn-5/2 supports second derivatives on each side.
+Zero and constant prior means support differentiation. A custom mean can
+be multiplied and sampled, but differentiating `AbstractGPs.CustomMean`
+is unsupported. See the [heterogeneous diffusion example](https://github.com/timweiland/FunctionalGPs.jl/blob/main/examples/heterogeneous_diffusion.jl)
+for a comparison against sampled maps on the full joint covariance.
+
 ## Combining Functionals
 
 Functionals can be combined using three operators:
@@ -253,6 +321,8 @@ LineIntegral
 
 ```@docs
 PartialDerivative
+MultiplyBy
+Laplacian
 AbstractLinearFunctionOperator
 ```
 
