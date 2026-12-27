@@ -31,6 +31,7 @@ function _map_rows(W::AbstractSparseMatrixCSC)
 end
 
 _map_row(W::AbstractMatrix, ::Nothing, i) = ((j, W[i, j]) for j in axes(W, 2))
+_map_row(W::Diagonal, ::Nothing, i) = ((i, W.diag[i]),)
 _map_row(W::AbstractSparseMatrixCSC, rows::SparseMapRows, i) =
     ((rows.columns[q], nonzeros(W)[rows.positions[q]]) for q in rows.offsets[i]:(rows.offsets[i + 1] - 1))
 function _map_row(W::Union{Transpose{<:Real, <:AbstractSparseMatrixCSC}, Adjoint{<:Real, <:AbstractSparseMatrixCSC}}, ::Nothing, i)
