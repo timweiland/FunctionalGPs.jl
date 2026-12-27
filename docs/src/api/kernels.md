@@ -11,6 +11,134 @@ The kernels module offers:
 
 All kernels integrate with [KernelFunctions.jl](https://github.com/JuliaGaussianProcesses/KernelFunctions.jl) and can be used anywhere a `Kernel` is expected.
 
+## Correlated outputs
+
+Use `OperatorKernel` when several fields share a latent process. For example,
+a stream function ψ gives a divergence-free velocity field with components
+`(∂ᵧψ, -∂ₓψ)`. Apply `Select(i)` first (rightmost in a composition), then
+take any further spatial derivatives and evaluate the result.
+
+```julia
+using AbstractGPs: GP
+using FunctionalGPs, LinearAlgebra, Statistics
+
+Dx, Dy = PartialDerivative((1, 0)), PartialDerivative((0, 1))
+k = HalfIntegerMaternKernel(2, [0.8, 0.8])
+velocity = OperatorKernel(k, (Dy, -Dx))
+X = [[0.0, 0.0], [0.3, 0.4]]
+Y = [[0.4, -0.2], [-0.3, 0.6], [0.2, 0.5]]
+δ = EvaluationFunctional(X)
+u = δ ∘ Select(1)
+v = EvaluationFunctional(Y) ∘ Select(2)
+divergence = (δ ∘ Dx ∘ Select(1)) + (δ ∘ Dy ∘ Select(2))
+field = FunctionalGaussian(GP(velocity); u, v, divergence)
+
+C = cov(field, :u, :v)
+@assert C[1, 1] ≈ velocity((X[1], 1), (Y[1], 2))
+@assert maximum(abs, diag(cov(field, :divergence))) < 1.0e-12
+```
+
+The two derivatives in the divergence act on the selected components.
+Each component already takes one derivative of ψ, so observing the divergence
+requires a kernel that supports two derivatives per argument. See
+`examples/divergence_free.jl` for the cross-covariance checks.
+
+### Spatially varying projections
+
+Use [`MultiplyBy`](@ref) inside a row to mix fields with weights that depend
+on location. For example, a sensor oriented at angle `θ(x)` measures
+`p = cos(θ) u + sin(θ) v`. This third output shares the stream function
+with both velocity components.
+
+```julia
+using AbstractGPs: GP
+using FunctionalGPs, Statistics
+
+Dx, Dy = PartialDerivative((1, 0)), PartialDerivative((0, 1))
+θ(x) = x[1] + 2x[2]
+M = MultiplyBy(x -> cos(θ(x)); derivative = (x, α) -> α == (1, 0) ? -sin(θ(x)) : nothing)
+N = MultiplyBy(x -> sin(θ(x)); derivative = (x, α) -> α == (1, 0) ? cos(θ(x)) : nothing)
+k = HalfIntegerMaternKernel(2, [0.8, 0.8])
+K = OperatorKernel(k, (Dy, -Dx, M ∘ Dy - N ∘ Dx))
+x, y = [0.2, 0.3], [0.4, -0.2]
+δ = EvaluationFunctional([x, y])
+field = FunctionalGaussian(GP(K); p = δ ∘ Select(3), dp = δ ∘ Dx ∘ Select(3))
+@assert cov(field, :p)[1, 2] ≈ cos(θ(x)) * K((x, 1), (y, 3)) +
+    sin(θ(x)) * K((x, 2), (y, 3))
+```
+
+The order matters. `M ∘ Dy` weights the derivative, while `Dx ∘ M`
+differentiates the product. The later `Dx` on output 3 differentiates
+both the orientation and the velocity. Supply callbacks for the coefficient
+derivatives you need. Here only the first x partial is available.
+Use quadrature to integrate a spatially weighted output.
+
+### Independent latents and two fidelities
+
+For independent latent processes with kernels `kₗ`, supply one operator row
+per output and one column per latent. The outputs and their blocks are
+
+```math
+u_i(x) = \sum_\ell D_{i\ell} f_\ell(x), \qquad
+K_{ij}(x,y) = \sum_\ell D_{i\ell}^x D_{j\ell}^y k_\ell(x,y).
+```
+
+A real coefficient multiplies the identity. The following model shares
+`f₁` between fidelities, with an independent discrepancy `f₂` at high fidelity.
+The low, cross and high covariance kernels are `k₁`, `ρ k₁` and `ρ² k₁ + k₂`.
+
+```julia
+using AbstractGPs: GP
+using FunctionalGPs, KernelFunctions, Statistics
+
+k1, k2 = Matern52Kernel(), Matern32Kernel()
+ρ = 0.8
+K = OperatorKernel((k1, k2), [1 0; ρ 1])
+X, Y = [0.1, 0.3, 0.6], [0.2, 0.7]
+low = EvaluationFunctional(X) ∘ Select(1)
+high = EvaluationFunctional(Y) ∘ Select(2)
+fg = FunctionalGaussian(GP(K); low, high)
+@assert cov(fg, :low, :high)[1, 2] ≈ ρ * k1(X[1], Y[2])
+@assert cov(fg, :high)[1, 1] ≈ ρ^2 + 1
+```
+
+Equivalently, pass `((Identity(), nothing), (ρ * Identity(), Identity()))`.
+Use `0` or `nothing` for an absent coupling. Only shared latents contribute to
+a block. For independent outputs with separate kernels, use
+`BlockDiagonalKernel(k1, k2)`.
+
+Construction caches one scalar kernel per ordered output pair. Swapping the
+outputs also swaps the spatial arguments in the covariance symmetry relation.
+For observations, `Select` resolves the scalar block before matrix assembly,
+preserving its lazy or structured representation. Linear maps and quadrature
+can be composed with selections just as with scalar derivatives. Treat the
+kernels and coefficients as fixed and reconstruct after parameter changes.
+
+Use scalar kernels on a common input space. Coefficients must be finite real
+scalars at each point. `MultiplyBy(0)` omits a coupling, while a callable that
+vanishes at some points still participates in differentiation. The scalar
+derivative rules and smoothness limits apply to each active latent. Nested
+output selections and bare functions inside operator rows are unsupported.
+
+### Multi-output kernel API
+
+```@docs
+MultiOutputKernel
+OperatorKernel
+BlockDiagonalKernel
+n_outputs
+Select
+```
+
+### Implementing a multi-output kernel
+
+Define `n_outputs(k)` and return a scalar kernel for each ordered pair of
+outputs. This lets `Select` resolve the requested block before evaluation.
+
+```@docs
+FunctionalGPs._block
+```
+
 ## Matérn Kernels
 
 The Matérn family provides tunable smoothness via the parameter ν. Half-integer values (ν = 1/2, 3/2, 5/2, ...) admit closed-form expressions.

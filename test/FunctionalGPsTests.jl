@@ -30,6 +30,7 @@ include("kernels/test_high_order_radial.jl")
 include("kernels/test_tensor_product_traits.jl")
 include("kernels/test_squared_exponential.jl")
 include("kernels/test_multioutput.jl")
+include("kernels/test_operator_multioutput.jl")
 
 # === Matrices ===
 include("matrices/test_khatri_rao.jl")
