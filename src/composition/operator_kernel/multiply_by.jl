@@ -12,13 +12,25 @@ function (k::CoefficientKernel)(x, y)
     return _coefficient(k.multiplier, point) * k.kernel(x, y)
 end
 
+_unselected_coefficient() = throw(
+    ArgumentError(
+        "MultiplyBy requires a scalar field. Select an output first with MultiplyBy(a) ∘ Select(i)."
+    )
+)
+
 function (M::MultiplyBy)(k::Kernel; arg::Integer = 2)
     arg in (1, 2) || throw(DomainError(arg, "arg must be 1 or 2"))
-    k isa Union{MultiOutputKernel, TransformedMultiOutputKernel} &&
-        throw(ArgumentError("MultiplyBy supports scalar fields only"))
+    k isa MultiOutputKernel && _unselected_coefficient()
     k isa ZeroKernel && return k
     M.a isa Real && return _scaled_kernel(k, M.a)
     return CoefficientKernel(M, k, Int(arg))
+end
+
+# Preserve operator order until the other output resolves the scalar block.
+function (M::MultiplyBy)(k::TransformedMultiOutputKernel; arg::Integer = 2)
+    arg in (1, 2) || throw(DomainError(arg, "arg must be 1 or 2"))
+    arg == pinned_arg(k) || _unselected_coefficient()
+    return _accumulate_op(M, k)
 end
 
 # Keep sums and constant scales on the outside, as in operator_kernel/base.jl.
@@ -56,7 +68,11 @@ function _multiply_process(M, pv)
     return M.a isa Real ? M.a * pv : CoefficientPVCrosscov(M, pv)
 end
 
-(M::MultiplyBy)(pv::EvaluationPVCrosscov) = _multiply_process(M, pv)
+function (M::MultiplyBy)(pv::EvaluationPVCrosscov)
+    pv.k isa MultiOutputKernel && _unselected_coefficient()
+    return _multiply_process(M, pv)
+end
+(::MultiplyBy)(::MultiOutputPVCrosscov) = _unselected_coefficient()
 (M::MultiplyBy)(pv::Union{IntegralPVCrosscov, TensorProductCrosscov, CoefficientPVCrosscov}) = _multiply_process(M, pv)
 
 (D::PartialDerivative{1})(pv::CoefficientPVCrosscov) = _leibniz(D, pv.multiplier)(pv.inner)

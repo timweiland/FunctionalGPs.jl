@@ -8,6 +8,9 @@ Multiply a scalar field pointwise by a finite real constant or a callable
 vector supplied at evaluation. For fixed sampled weights use
 [`LinearMapFunctional`](@ref) instead.
 
+For a multi-output process, select a scalar output first. For example,
+`EvaluationFunctional(X) ∘ MultiplyBy(a) ∘ Select(i)` observes `a(x) uᵢ(x)`.
+
 With `Dx = PartialDerivative((1,))`, `MultiplyBy(a) ∘ Dx` gives `a * ∂x u`.
 In the reverse order, supply `derivative(x, α)` returning `∂^α a(x)` for
 each requested nonzero multi-index (a tuple of integers). Return `nothing`
