@@ -120,10 +120,23 @@ vanishes at some points still participates in differentiation. The scalar
 derivative rules and smoothness limits apply to each active latent. Nested
 output selections and bare functions inside operator rows are unsupported.
 
+### Multi-output kernel API
+
 ```@docs
+MultiOutputKernel
 OperatorKernel
+BlockDiagonalKernel
 n_outputs
 Select
+```
+
+### Implementing a multi-output kernel
+
+Define `n_outputs(k)` and return a scalar kernel for each ordered pair of
+outputs. This lets `Select` resolve the requested block before evaluation.
+
+```@docs
+FunctionalGPs._block
 ```
 
 ## Matérn Kernels
