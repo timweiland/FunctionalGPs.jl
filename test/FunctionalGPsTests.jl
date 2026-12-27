@@ -34,6 +34,8 @@ include("kernels/test_multioutput.jl")
 # === Matrices ===
 include("matrices/test_khatri_rao.jl")
 include("matrices/test_lazy_covariance.jl")
+include("matrices/test_basis.jl")
+include("matrices/test_feature_kernel.jl")
 
 # === Crosscov ===
 include("crosscov/test_scale.jl")
