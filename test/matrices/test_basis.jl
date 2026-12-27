@@ -96,3 +96,27 @@ end
         @test B[i, :] ≈ [ForwardDiff.hessian(z -> monomials(z)[j], t)[1, 2] for j in 1:10]
     end
 end
+
+@testset "MultiplyBy on deterministic bases" begin
+    Φ = PolynomialBasis(2)
+    X = [-0.4, 0.0, 0.75]
+    L = EvaluationFunctional(X)
+    D = PartialDerivative((1,))
+    M = MultiplyBy(identity; derivative = (x, α) -> α == (1,) ? one(x) : zero(x))
+    @test M(Φ)(0.5) == [0.5, 0.25, 0.125]
+    @test designmatrix(L ∘ M, Φ) ≈ [X X .^ 2 X .^ 3]
+    @test designmatrix(L ∘ D ∘ M, Φ) ≈ [ones(3) 2X 3X .^ 2]
+    @test designmatrix(L ∘ M ∘ D, Φ) ≈ [zeros(3) X 2X .^ 2]
+    @test designmatrix(L ∘ D ∘ M ∘ D, Φ) ≈ [zeros(3) ones(3) 4X]
+    @test designmatrix(L ∘ D ∘ M ∘ D ∘ M, Φ) ≈ [ones(3) 4X 9X .^ 2]
+    @test designmatrix(L ∘ (D ∘ M - M ∘ D), Φ) ≈ designmatrix(L, Φ)
+    @test designmatrix(L ∘ PartialDerivative((2,)) ∘ M, Φ) ≈ [zeros(3) fill(2, 3) 6X]
+    @test designmatrix(L, D(M(TrigBasis(0)))) ≈ [sin.(X) .+ X .* cos.(X) cos.(X) .- X .* sin.(X)]
+    @test designmatrix(LineIntegral(0.0, 1.0) ∘ M, Φ) ≈ [1 / 2 1 / 3 1 / 4]
+    I = IntegralFunctional(Interval(0.0, 1.0))
+    @test designmatrix(I ∘ MultiplyBy(-2) ∘ D, Φ) ≈ [0 -2 -2]
+    @test_throws ArgumentError designmatrix(I ∘ M, Φ)
+    @test_throws ArgumentError designmatrix(I, M(Φ))
+    @test_throws ArgumentError designmatrix(L ∘ D ∘ MultiplyBy(sin), Φ)
+    @test_throws ArgumentError designmatrix(L ∘ MultiplyBy(x -> Inf), Φ)
+end

@@ -116,6 +116,33 @@ For other domains, specify a quadrature rule explicitly with
 multi-output selection and precision-backed coefficient models are outside
 this interface.
 
+### Spatially weighted columns
+
+[`MultiplyBy`](@ref) acts on each column of a polynomial or custom basis.
+With a differentiable coefficient, `D ∘ M` differentiates the whole product.
+In the reverse order, `M ∘ D` only weights the differentiated columns.
+Both orders retain feature factors in a `FunctionalGaussian`.
+
+```julia
+D = PartialDerivative((1,))
+M = MultiplyBy(exp; derivative = (x, α) -> exp(x))
+flux = values ∘ D ∘ M ∘ D
+weighted = QuadratureFunctional([0.0, 1.0], [0.5, 0.5]) ∘ M
+@assert M(Φ)(0.5) ≈ exp(0.5) .* Φ(0.5)
+
+joint = FunctionalGaussian(GP(k); flux, weighted)
+U, Cβ, V = feature_factors(cov(joint, :flux, :weighted))
+@assert U ≈ designmatrix(flux, Φ)
+@assert V ≈ designmatrix(weighted, Φ)
+@assert U * Cβ * V' ≈ cov(joint, :flux, :weighted)
+```
+
+Supply the coefficient derivatives needed by the product rule and implement
+the required partials on any custom basis. A constant `MultiplyBy(2)`
+preserves the basis's analytic interval rule. For a callable coefficient,
+use explicit quadrature as above. Analytic integration of such products is
+unsupported, even if the callable happens to be constant.
+
 ### Defining a basis
 
 Provide the column count and a vector of values at a point. A partial can

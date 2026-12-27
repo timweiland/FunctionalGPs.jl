@@ -33,6 +33,9 @@ order of `cov(fg)`. Supplying a name computes only that block.
 
 Evaluation, analytic interval integrals, compositions with supported
 operators, scales, sums, stacks and linear maps all preserve column order.
+`M(Φ)` for a [`MultiplyBy`](@ref) operator weights each column pointwise.
+Differentiating a variable coefficient requires its derivative callback.
+Use explicit quadrature to integrate spatially weighted columns.
 """
 function designmatrix(L::EvaluationFunctional, Φ::AbstractBasis)
     X = L.X isa FactorizedGrid ? _grid_to_colvecs(L.X) : L.X
@@ -64,18 +67,52 @@ designmatrix(L::AbstractSumLinearFunctional, Φ::AbstractBasis) =
 designmatrix(L::StackedLinearFunctional, Φ::AbstractBasis) =
     mapreduce(l -> designmatrix(l, Φ), vcat, L.linfunctionals)
 
-# Apply operators in composition order. Distribute sums and constant scales
-# here so a basis only needs to implement primitive operators.
-designmatrix(L::AbstractLinFctlLinFuncOpConcat, Φ::AbstractBasis) =
-    _operator_design(linfctl(L), Φ, linfuncops(L)...)
-_operator_design(L, Φ) = designmatrix(L, Φ)
-_operator_design(L, Φ, D, rest...) = _operator_design(L, D(Φ), rest...)
-_operator_design(L, Φ, D::AbstractSumLinearFunctionOperator, rest...) =
-    mapreduce(d -> _operator_design(L, Φ, d, rest...), +, summands(D))
-_operator_design(L, Φ, D::ConstantScaledLinearFunctionOperator, rest...) =
-    scale(D) * _operator_design(L, Φ, linfuncop(D), rest...)
-_operator_design(L, Φ, D::AbstractConcatenatedLinearFunctionOperator, rest...) =
-    _operator_design(L, Φ, linfuncops(D)..., rest...)
+function designmatrix(L::AbstractLinFctlLinFuncOpConcat, Φ::AbstractBasis)
+    transformed = foldl((basis, op) -> op(basis), linfuncops(L); init = Φ)
+    return designmatrix(linfctl(L), transformed)
+end
+
+# Keep the pointwise product intact until evaluation. Outer partials then
+# use exactly the same Leibniz expansion as the kernel and mean paths.
+struct CoefficientBasis{M <: MultiplyBy, B <: AbstractBasis} <: AbstractBasis
+    multiplier::M
+    inner::B
+end
+
+Base.length(Φ::CoefficientBasis) = length(Φ.inner)
+(M::MultiplyBy)(Φ::AbstractBasis) = CoefficientBasis(M, Φ)
+(D::PartialDerivative{1})(Φ::CoefficientBasis) = _leibniz(D, Φ.multiplier)(Φ.inner)
+
+function (Φ::CoefficientBasis)(x)
+    _coefficient_point_size(x)
+    return _coefficient(Φ.multiplier, x) * Φ.inner(x)
+end
+
+function designmatrix(L::EvaluationFunctional, Φ::CoefficientBasis)
+    return _coefficient_weights(Φ.multiplier, L.X) * designmatrix(L, Φ.inner)
+end
+
+function basis_integral(Φ::CoefficientBasis, I::Interval)
+    a = Φ.multiplier.a
+    a isa Real || _unsupported_coefficient_integral()
+    return a * basis_integral(Φ.inner, I)
+end
+
+# The product rule produces sums and constant multiples. Add corresponding
+# columns so that every term still uses the same coefficient vector.
+struct SumBasis{T <: Tuple} <: AbstractBasis
+    terms::T
+end
+
+Base.length(Φ::SumBasis) = length(first(Φ.terms))
+(Φ::SumBasis)(x) = mapreduce(t -> t(x), +, Φ.terms)
+(D::PartialDerivative{1})(Φ::SumBasis) = SumBasis(map(D, Φ.terms))
+(S::AbstractSumLinearFunctionOperator)(Φ::AbstractBasis) = SumBasis(map(t -> t(Φ), summands(S)))
+(S::ConstantScaledLinearFunctionOperator)(Φ::AbstractBasis) = MultiplyBy(scale(S))(linfuncop(S)(Φ))
+designmatrix(L::EvaluationFunctional, Φ::SumBasis) =
+    mapreduce(t -> designmatrix(L, t), +, Φ.terms)
+basis_integral(Φ::SumBasis, I::Interval) =
+    mapreduce(t -> basis_integral(t, I), +, Φ.terms)
 
 function designmatrix(fg::FunctionalGaussian, Φ::AbstractBasis)
     return designmatrix(StackedLinearFunctional(values(getfield(fg, :linfuncs))), Φ)

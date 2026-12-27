@@ -28,9 +28,9 @@ struct FeatureKernel{B <: AbstractBasis, D <: AbstractBasis, M <: AbstractMatrix
         return new{typeof(Φ), typeof(Φ), typeof(C)}(Φ, Φ, C)
     end
 
-    # A partial on one argument changes only its basis, never the coefficients.
-    function FeatureKernel(k::FeatureKernel, D::PartialDerivative, arg::Integer)
-        arg in (1, 2) || throw(ArgumentError("arg must be 1 or 2"))
+    # An operator on one argument changes only its basis, never the coefficients.
+    function FeatureKernel(k::FeatureKernel, D::AbstractLinearFunctionOperator, arg::Integer)
+        arg in (1, 2) || throw(DomainError(arg, "arg must be 1 or 2"))
         left = arg == 1 ? D(k.left) : k.left
         right = arg == 2 ? D(k.right) : k.right
         return new{typeof(left), typeof(right), typeof(k.C)}(left, right, k.C)
@@ -42,7 +42,6 @@ function (k::FeatureKernel)(x, y)
     T = promote_type(eltype(p), eltype(k.C), eltype(q))
     return dot(convert(AbstractVector{T}, p), k.C, convert(AbstractVector{T}, q))
 end
-(D::PartialDerivative{1})(k::FeatureKernel; arg::Integer = 2) = FeatureKernel(k, D, arg)
 # Intersection with the generic one-dimensional kernel derivative.
 (D::PartialDerivative{1, 1})(k::FeatureKernel; arg::Integer = 2) = FeatureKernel(k, D, arg)
 
@@ -103,9 +102,14 @@ function _feature_crosscov(L, k, arg)
     return FeaturePVCrosscov(k, L, P, Int(arg))
 end
 
-function (D::PartialDerivative{1})(pv::FeaturePVCrosscov)
-    k = D(pv.kernel; arg = randproc_arg(pv))
-    return FeaturePVCrosscov(k, pv.functional, pv.design, pv.arg)
+# Direct kernel transforms and the free argument of a cross-covariance use
+# the same basis algebra as a composed observation.
+for Op in (PartialDerivative{1}, MultiplyBy, AbstractSumLinearFunctionOperator, ConstantScaledLinearFunctionOperator)
+    @eval (D::$Op)(k::FeatureKernel; arg::Integer = 2) = FeatureKernel(k, D, arg)
+    @eval function (D::$Op)(pv::FeaturePVCrosscov)
+        k = D(pv.kernel; arg = randproc_arg(pv))
+        return FeaturePVCrosscov(k, pv.functional, pv.design, pv.arg)
+    end
 end
 
 _feature_parts(P::Tuple) = P

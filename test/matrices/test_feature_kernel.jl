@@ -176,3 +176,71 @@ end
     n = 8_000
     @test feature_workload(n) < n^2 # less than one eighth of a dense Float64 block
 end
+
+@testset "MultiplyBy on feature kernels" begin
+    Φ = PolynomialBasis(2)
+    C = Symmetric([1.0 0.1 0.2; 0.1 2.0 -0.3; 0.2 -0.3 1.0])
+    k = FeatureKernel(Φ, C)
+    X, Y = [-0.2, 0.0, 0.7], [0.1, 0.8]
+    L, R = EvaluationFunctional(X), EvaluationFunctional(Y)
+    D = PartialDerivative((1,))
+    M = MultiplyBy(exp; derivative = (x, α) -> exp(x))
+    w = [0.3, 0.7]
+    Q = QuadratureFunctional(Y, w) ∘ M
+    op = D ∘ M ∘ D - 2 * Identity()
+    F = L ∘ op
+    # Differentiate exp(x) * d/dx x^j independently of the operator algebra.
+    flux(t, j) = exp(t) * ForwardDiff.derivative(s -> s^j, t)
+    P = [ForwardDiff.derivative(t -> flux(t, j), x) - 2x^j for x in X, j in 0:2]
+    A = [x^j for x in X, j in 0:2]
+    B = [exp(y) * y^j for y in Y, j in 0:2]
+    T = [A; P; w' * B]
+    fg = FunctionalGaussian(GP(k); values = L, forcing = F, weighted = Q)
+    @test designmatrix(fg, Φ) ≈ T
+    K = cov(fg)
+    E = T * C * T'
+    @test Matrix(K) ≈ E
+    @test diag(K) ≈ diag(E)
+    @test K[[5, 1, 5], [7, 4]] ≈ E[[5, 1, 5], [7, 4]]
+    @test K * ones(7) ≈ E * ones(7)
+    for H in (cov(fg, :forcing, :weighted), F(Q(k)), Q(F(k; arg = 1)), transpose(Q(F(k))), transpose(F(Q(k; arg = 1))))
+        left, coefficients, right = feature_factors(H)
+        @test left ≈ P
+        @test coefficients === C
+        @test right ≈ w' * B
+        @test H * [1.0] ≈ P * C * B' * w
+    end
+    raw = M(k)
+    @test raw(X[1], Y[2]) ≈ dot(A[1, :], C * B[2, :])
+    @test feature_factors(kernelmatrix(raw, X, Y))[3] ≈ B
+    @test feature_factors(kernelmatrix(M(k; arg = 1), Y, X))[1] ≈ B
+    @test kernelmatrix(op(raw; arg = 1), X, Y) ≈ P * C * B'
+    @test kernelmatrix(op(M(R(k))), X) ≈ designmatrix(L ∘ op ∘ M, Φ) * C * designmatrix(R, Φ)'
+    @test feature_factors(kernelmatrix(op(R(raw)), X))[1] ≈ P
+    @test kernelmatrix(op(R(raw)), X) ≈ P * C * B'
+    I = IntegralFunctional(Interval(0.0, 1.0))
+    @test I(R(raw)) ≈ [1 1 / 2 1 / 3] * C * B'
+    @test_throws ArgumentError I(raw)
+    @test_throws ArgumentError (I ∘ M)(R(k))
+    @test_throws DomainError M(k; arg = 0)
+    base = Matern52Kernel()
+    @test F(Q(k + base)) ≈ P * C * (w' * B)' + Matrix(F(Q(base)))
+end
+
+@testset "Mixed partial of a weighted feature basis" begin
+    X = [[-0.1, 0.2], [0.3, 0.6]]
+    Φ = PolynomialBasis(2; dim = 2)
+    a(x) = exp(x[1] - 2x[2])
+    M = MultiplyBy(a; derivative = (x, α) -> (-2)^α[2] * a(x))
+    D = PartialDerivative((1, 1))
+    L = EvaluationFunctional(X)
+    F = L ∘ D ∘ M
+    f(x) = a(x) .* [1, x[1], x[2], x[1]^2, x[1] * x[2], x[2]^2]
+    P = [ForwardDiff.hessian(z -> f(z)[j], x)[1, 2] for x in X, j in 1:6]
+    @test designmatrix(F, Φ) ≈ P
+    C = Diagonal(collect(1.0:6.0))
+    k = FeatureKernel(Φ, C)
+    @test feature_factors(F(F(k)))[1] ≈ P
+    @test F(F(k)) ≈ P * C * P'
+    @test D(M(k))(X[1], X[2]) ≈ dot(Φ(X[1]), C * P[2, :])
+end
