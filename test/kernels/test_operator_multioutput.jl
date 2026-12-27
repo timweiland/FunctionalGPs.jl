@@ -222,3 +222,92 @@ end
     L = EvaluationFunctional([[0.0, 0.1]]) ∘ dx ∘ Select(2)
     @test_throws ArgumentError FunctionalGaussian(GP(velocity); L)
 end
+
+@testset "OperatorKernel spatial projection of a velocity field" begin
+    Dx, Dy = PartialDerivative((1, 0)), PartialDerivative((0, 1))
+    k = HalfIntegerMaternKernel(2, [0.7, 1.1])
+    θ(x) = x[1] + 2x[2]
+    m(x) = cos(θ(x))
+    n(x) = sin(θ(x))
+    M = MultiplyBy(m; derivative = (x, α) -> α == (1, 0) ? -n(x) : nothing)
+    N = MultiplyBy(n; derivative = (x, α) -> α == (1, 0) ? m(x) : nothing)
+    K = OperatorKernel(k, (Dy, -Dx, M ∘ Dy - N ∘ Dx))
+    X = [[-0.1, 0.4], [0.3, 0.5], [-0.1, 0.4]]
+    Y = [[0.5, 0.8], [0.6, -0.2]]
+    L, R = EvaluationFunctional(X), EvaluationFunctional(Y)
+    p = L ∘ Select(3)
+    dp = R ∘ Dx ∘ Select(3)
+    fg = FunctionalGaussian(GP(K); u = R ∘ Select(1), v = R ∘ Select(2), p, dp)
+
+    # Project sampled velocity components and their derivatives independently.
+    # ∂x p = m ∂x u + n ∂x v - n u + m v.
+    u, v = R ∘ Dy, R ∘ (-Dx)
+    proj = Diagonal(m.(X)) * (L ∘ Dy) - Diagonal(n.(X)) * (L ∘ Dx)
+    slope = Diagonal(m.(Y)) * (R ∘ PartialDerivative((1, 1))) -
+        Diagonal(n.(Y)) * (R ∘ PartialDerivative((2, 0))) -
+        Diagonal(n.(Y)) * u + Diagonal(m.(Y)) * v
+    ref = FunctionalGaussian(GP(k); u, v, p = proj, dp = slope)
+    @test Matrix(cov(fg)) ≈ Matrix(cov(ref))
+    C = cov(fg, :p, :dp)
+    expected = Matrix(cov(ref, :p, :dp))
+    @test C isa CovarianceMatrix
+    @test Matrix(dp(p(K; arg = 1))) ≈ expected
+    @test Matrix(cov(fg, :dp, :p)) ≈ expected'
+    @test diag(C) ≈ diag(expected)
+    @test C * [0.4, -0.2] ≈ expected * [0.4, -0.2]
+
+    x, y = first(X), first(Y)
+    for (q, name) in ((1, :u), (2, :v))
+        @test K((x, 3), (y, q)) ≈ cov(ref, :p, name)[1, 1]
+        @test K((y, q), (x, 3)) ≈ cov(ref, name, :p)[1, 1]
+    end
+    block = Select(3)(Select(3)(K); arg = 1)
+    @test Dx(block; arg = 2)(x, y) ≈ expected[1, 1]
+    @test Dx(block; arg = 1)(y, x) ≈ expected[1, 1]
+    @test_throws ArgumentError Dy(block; arg = 1)(x, y)
+end
+
+@testset "OperatorKernel spatial mixing of independent latents" begin
+    D = PartialDerivative((1,))
+    a = MultiplyBy(identity; derivative = (x, α) -> one(x))
+    b = MultiplyBy(exp; derivative = (x, α) -> exp(x))
+    k1, k2 = Matern32Kernel(), HalfIntegerMaternKernel(2, 0.4)
+    K = OperatorKernel((k1, k2), ((a, 0), (-2 * (a ∘ b), Identity() + a)))
+    X, Y = [-0.4, 0.1, 0.7], [-0.2, 0.5]
+    L, R = EvaluationFunctional(X), EvaluationFunctional(Y)
+    w(x) = -2x * exp(x)
+    f(x, y) = w(x) * w(y) * k1(x, y) + (1 + x) * (1 + y) * k2(x, y)
+    fx(x, y) = ForwardDiff.derivative(s -> f(s, y), x)
+    fxy(x, y) = ForwardDiff.derivative(t -> fx(x, t), y)
+    for x in X, y in Y
+        @test K((x, 1), (y, 2)) ≈ x * w(y) * k1(x, y)
+        @test K((x, 2), (y, 1)) ≈ w(x) * y * k1(x, y)
+        @test K((x, 2), (y, 2)) ≈ f(x, y)
+    end
+    dx = L ∘ D ∘ Select(2)
+    dy = R ∘ D ∘ Select(2)
+    fg = FunctionalGaussian(GP(K); dx, dy, values = R ∘ Select(2))
+    @test Matrix(cov(fg, :dx, :values)) ≈ [fx(x, y) for x in X, y in Y]
+    @test Matrix(cov(fg, :dx, :dy)) ≈ [fxy(x, y) for x in X, y in Y]
+    @test Matrix(cov(fg, :dy, :dx)) ≈ [fxy(x, y) for y in Y, x in X]
+
+    # A structural zero absorbs even an unavailable coefficient derivative
+    # or a derivative of a rough latent, regardless of composition order.
+    zero_op = MultiplyBy(0.0)
+    rough = Matern12Kernel()
+    inactive = D ∘ MultiplyBy(sin) ∘ zero_op
+    independent = OperatorKernel((k1, rough), ((D ∘ a, zero_op ∘ D), (inactive, 1)))
+    @test iszero(independent((first(X), 1), (first(Y), 2)))
+    @test issparse((L ∘ Select(1))((R ∘ Select(2))(independent)))
+    @test_throws ArgumentError OperatorKernel(k1, (D ∘ MultiplyBy(sin),))
+    @test_throws ArgumentError OperatorKernel(rough, (D ∘ a,))
+    bad = OperatorKernel(k1, (MultiplyBy(x -> Inf),))
+    @test_throws ArgumentError bad((0.2, 1), (0.4, 1))
+
+    counted = CountedLatent(Ref(0))
+    lazy = OperatorKernel(counted, (a, -b))
+    C = (L ∘ Select(1))((R ∘ Select(2))(lazy))
+    @test counted.calls[] == 0
+    @test C[2, 1] ≈ -X[2] * exp(Y[1] - abs(X[2] - Y[1]))
+    @test counted.calls[] == 1
+end

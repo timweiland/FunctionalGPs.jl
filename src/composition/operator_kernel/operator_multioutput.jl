@@ -11,10 +11,11 @@ output (a matrix or a collection of rows). Entry `D[i,l]` acts on latent `l`.
 For block `(i,j)`, apply `D[i,l]` to the first argument of kernel `l` and
 `D[j,l]` to the second, then sum over the shared latents.
 
-Use `Identity()`, scalar [`PartialDerivative`](@ref)s, their sums,
-compositions and constant real multiples. A finite real number scales the
-identity. Both `0` and `nothing` omit a coupling. The scalar kernel must support
-the requested derivatives, including subsequent derivatives after [`Select`](@ref).
+Use `Identity()`, scalar [`PartialDerivative`](@ref)s, [`MultiplyBy`](@ref),
+their sums, compositions and constant real multiples. A finite real number
+scales the identity. Both `0` and `nothing` omit a coupling. The scalar kernel
+must support all derivatives, including those applied after [`Select`](@ref).
+Supply coefficient derivatives to `MultiplyBy` when differentiating a product.
 The constructor caches scalar block kernels. Rebuild after changing parameters.
 
 # Examples
@@ -70,6 +71,9 @@ OperatorKernel(kernels::Union{Tuple, AbstractVector}, D::AbstractMatrix) =
 _coupling(::Nothing) = nothing
 _coupling(op::Identity) = op
 _coupling(s::Real) = _scaled_coupling(s, Identity())
+# Fold constants (especially zero) before differentiating. Keep spatial
+# factors in order so the scalar kernel applies the product rule on its side.
+_coupling(M::MultiplyBy) = M.a isa Real ? _coupling(M.a) : M
 _coupling(op) = throw(ArgumentError("unsupported latent operator of type $(typeof(op))"))
 
 function _coupling(op::PartialDerivative{1})

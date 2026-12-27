@@ -43,6 +43,36 @@ Each component already takes one derivative of ψ, so observing the divergence
 requires a kernel that supports two derivatives per argument. See
 `examples/divergence_free.jl` for the cross-covariance checks.
 
+### Spatially varying projections
+
+Use [`MultiplyBy`](@ref) inside a row to mix fields with weights that depend
+on location. For example, a sensor oriented at angle `θ(x)` measures
+`p = cos(θ) u + sin(θ) v`. This third output shares the stream function
+with both velocity components.
+
+```julia
+using AbstractGPs: GP
+using FunctionalGPs, Statistics
+
+Dx, Dy = PartialDerivative((1, 0)), PartialDerivative((0, 1))
+θ(x) = x[1] + 2x[2]
+M = MultiplyBy(x -> cos(θ(x)); derivative = (x, α) -> α == (1, 0) ? -sin(θ(x)) : nothing)
+N = MultiplyBy(x -> sin(θ(x)); derivative = (x, α) -> α == (1, 0) ? cos(θ(x)) : nothing)
+k = HalfIntegerMaternKernel(2, [0.8, 0.8])
+K = OperatorKernel(k, (Dy, -Dx, M ∘ Dy - N ∘ Dx))
+x, y = [0.2, 0.3], [0.4, -0.2]
+δ = EvaluationFunctional([x, y])
+field = FunctionalGaussian(GP(K); p = δ ∘ Select(3), dp = δ ∘ Dx ∘ Select(3))
+@assert cov(field, :p)[1, 2] ≈ cos(θ(x)) * K((x, 1), (y, 3)) +
+    sin(θ(x)) * K((x, 2), (y, 3))
+```
+
+The order matters. `M ∘ Dy` weights the derivative, while `Dx ∘ M`
+differentiates the product. The later `Dx` on output 3 differentiates
+both the orientation and the velocity. Supply callbacks for the coefficient
+derivatives you need. Here only the first x partial is available.
+Use quadrature to integrate a spatially weighted output.
+
 ### Independent latents and two fidelities
 
 For independent latent processes with kernels `kₗ`, supply one operator row
@@ -84,10 +114,11 @@ preserving its lazy or structured representation. Linear maps and quadrature
 can be composed with selections just as with scalar derivatives. Treat the
 kernels and coefficients as fixed and reconstruct after parameter changes.
 
-Use scalar kernels on a common input space and finite real constant
-coefficients. The scalar derivative rules and smoothness limits apply to
-each active latent. Nested output selections, variable coefficients and
-arbitrary functions inside operator rows are unsupported.
+Use scalar kernels on a common input space. Coefficients must be finite real
+scalars at each point. `MultiplyBy(0)` omits a coupling, while a callable that
+vanishes at some points still participates in differentiation. The scalar
+derivative rules and smoothness limits apply to each active latent. Nested
+output selections and bare functions inside operator rows are unsupported.
 
 ```@docs
 OperatorKernel
