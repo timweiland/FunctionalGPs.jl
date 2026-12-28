@@ -18,6 +18,7 @@ makedocs(;
         "Getting Started" => "getting_started.md",
         "API Reference" => [
             "Functionals" => "api/functionals.md",
+            "Mesh integration" => "api/meshes.md",
             "Notation" => "api/notation.md",
             "Kernels" => "api/kernels.md",
             "Domains" => "api/domains.md",
