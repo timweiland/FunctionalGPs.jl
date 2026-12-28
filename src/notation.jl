@@ -22,7 +22,8 @@ Symbols exported:
   Higher-order or higher-dimensional partials use `PartialDerivative(multi_idx)`
   directly: `PartialDerivative((1, 0))` for ∂/∂x₁ in 2D,
   `PartialDerivative((1, 1))` for the mixed ∂²/∂x₁∂x₂, etc.
-- `∫` — vectorised Lebesgue integral ([`VectorizedLebesgueIntegral`](@ref)).
+- `∫` — exact integral on analytic domains or quadrature on mesh entities.
+- `∂ₙ` — outward normal derivative in a mesh integral.
 
 These are package-local aliases — they do not collide with `Differential` from
 Symbolics/ModelingToolkit.
@@ -30,9 +31,10 @@ Symbolics/ModelingToolkit.
 module Notation
 
 import ..FunctionalGPs:
-    EvaluationFunctional, PartialDerivative, VectorizedLebesgueIntegral
+    EvaluationFunctional, PartialDerivative, VectorizedLebesgueIntegral,
+    MeshQuadrature, QuadratureFunctional, NormalDerivativeIntegral
 
-export δ, ∂, ∫
+export δ, ∂, ∫, ∂ₙ
 
 """
     δ(X::AbstractVector)
@@ -59,11 +61,19 @@ it stays as a composition. Use `PartialDerivative((2,))` for ∂²/∂x₁².
 
 """
     ∫(args...)
+    ∫(entities::MeshQuadrature)
+    ∫(entities::MeshQuadrature, ∂ₙ; weight = 1)
 
-Vectorised Lebesgue integral functional. Forwards to
-[`VectorizedLebesgueIntegral`](@ref); accepts the same argument forms (a
-domain, a vararg list of domains, or an array of domains).
+Use a vectorised Lebesgue integral for analytic domains. Mesh entities
+carry fixed numerical quadrature rules, with one result per entity.
 """
 ∫(args...) = VectorizedLebesgueIntegral(args...)
+∫(entities::MeshQuadrature) = QuadratureFunctional(entities)
+
+struct NormalDerivative end
+"""Use `∫(Γ, ∂ₙ; weight = κ)` for integrated normal derivatives on oriented facets."""
+const ∂ₙ = NormalDerivative()
+∫(entities::MeshQuadrature, ::NormalDerivative; weight = 1) =
+    NormalDerivativeIntegral(entities; weight)
 
 end
