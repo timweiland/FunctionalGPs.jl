@@ -99,6 +99,29 @@ for a small joint point and ray example using lazy separable factors.
 For cell averages, boundary integrals and fluxes on a Ferrite grid, see
 [Mesh integration](meshes.md).
 
+### Triangle integrals
+
+Use [`TriangleIntegral`](@ref) to measure a scalar field over flat triangles in
+2D or 3D. A list of vertex triples gives one output per triangle. The same
+quadrature nodes and weights define each measurement in the mean, the
+face–face covariance and the covariance with point observations.
+
+```julia
+using FunctionalGPs, AbstractGPs
+
+a, b, c, d = [0.,0.,0.], [1.,0.,0.], [0.,1.,0.], [0.,0.,1.]
+faces = TriangleIntegral([(a, b, c), (a, b, d)]; degree = 6, average = true)
+probe = EvaluationFunctional([[0.2, 0.3, 0.1]])
+k = HalfIntegerMaternKernel(2, ones(3))
+joint = FunctionalGaussian(GP(k); faces, probe)
+cov(joint, :faces, :probe)
+```
+
+Omit `average = true` for integrals in physical area units. The positive
+Xiao–Gimbutas rules use 1, 3, 6, 7, 12, 16, 25, 33 or 55 points for degrees
+1, 2, 4, 5, 6, 8, 10, 12 or 16 respectively. Doubling the number of nodes
+per face roughly quadruples the work for a dense face covariance block.
+
 ### Derivative Evaluation
 
 Compose an evaluation functional with a differential operator:
@@ -340,6 +363,7 @@ VectorizedLebesgueIntegral
 IntegralFunctional
 QuadratureFunctional
 LineIntegral
+TriangleIntegral
 ```
 
 ### Differential Operators
