@@ -68,6 +68,7 @@ include("functionals/test_stack.jl")
 include("functionals/test_tensor_product.jl")
 include("functionals/test_vectorized_lebesgue_integral.jl")
 include("functionals/test_integral_derivative_interplay.jl")
+include("functionals/test_matern_box_mixture.jl")
 include("functionals/test_factorized_integrals.jl")
 
 # === GPs ===
