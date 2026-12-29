@@ -122,6 +122,58 @@ Xiao–Gimbutas rules use 1, 3, 6, 7, 12, 16, 25, 33 or 55 points for degrees
 1, 2, 4, 5, 6, 8, 10, 12 or 16 respectively. Doubling the number of nodes
 per face roughly quadruples the work for a dense face covariance block.
 
+#### Choosing a rule for a Matérn field
+
+For radial Matérn 3/2 and 5/2, pass the kernel to choose a rule for each face.
+The lengthscales can differ by coordinate.
+
+```julia
+using FunctionalGPs
+
+k = HalfIntegerMaternKernel(2, [0.8, 0.6])
+a, b, c = [0., 0.], [1., 0.], [0., 1.]
+Q = TriangleIntegral(k, [(a, b, c), (a, b/8, c/8)]; tol = 1e-3, average = true)
+Q(Q(k))
+```
+
+The budget controls the RMS difference between the exact and approximate
+**face averages of the same centered prior draw**. For an area integral,
+scale the budget by the face area. Check the effect on posterior quantities
+separately. Derivative observations need their own error analysis.
+
+The selector tries the cheapest rule first. If degree 16 is insufficient,
+it splits the triangle into four equal parts and retries on the smaller
+triangles. Each level can quadruple the node count. The default allows
+three levels and `maxdepth` can range from zero to four. A failed search
+raises an error. Rebuild the functional when the kernel parameters change.
+
+##### Where the estimate comes from
+
+Scale the coordinates by the inverse lengthscales. Let `A` map a unit
+equilateral triangle to the scaled face in an orthonormal basis of its
+plane. Write `J` for its area ratio and `s` for its largest singular
+value. Let `μ` be the difference between uniform probability on the
+reference triangle and the normalized discrete rule. The squared error is
+the spectral integral of `|μ̂(ω)|² S(A⁻ᵀω)/J`, up to Fourier normalization.
+In the plane the spectral density is proportional to `(2ν + |ω|²)^(-ν-1)`.
+Radial monotonicity therefore bounds the RMS error by `s/√J` times that
+on a uniformly scaled reference triangle of side `s`.
+
+For this uniformly scaled triangle, the squared error divided by `s^(2ν)`
+increases as `s` decreases to zero. The only scale dependence in the
+normalized spectral integral is the factor `(2νs² + |ω|²)^(-ν-1)`. In
+physical space each candidate rule integrates polynomials up to at least
+`floor(ν)` exactly. Integrating the Taylor expansion of the kernel against
+`μ` in both arguments therefore cancels every lower power. The limiting
+squared constant is the integral of `c |x-y|^(2ν)` against `μ(x) μ(y)`,
+with `c = √3` for 3/2 and `c = -5^(5/2)/45` for 5/2.
+
+Multiply the square root of that constant by `s^(ν+1)/√J` for the estimated
+RMS bound. Tests recompute the constants from triangle moments. For
+subdivision the triangle inequality bounds the error of the average by the
+largest child error. This derivation assumes exact arithmetic. The stored
+rules and numerical constants have finite precision.
+
 ### Derivative Evaluation
 
 Compose an evaluation functional with a differential operator:
