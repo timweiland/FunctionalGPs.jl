@@ -2,3 +2,4 @@
 include("kernelmatrix.jl")
 include("derivatives.jl")
 include("integration.jl")
+include("facets.jl")
