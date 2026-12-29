@@ -1,5 +1,13 @@
 export LinearMapFunctional
 
+# Output locations belong to a specific map. A subsequent arbitrary map
+# can combine distant rows and must not inherit these coordinates.
+struct MapRows{I, C}
+    ids::I
+    coordinates::Matrix{Float64}
+    category::C
+end
+
 """
     LinearMapFunctional(W::AbstractMatrix{<:Real}, L::AbstractLinearFunctional)
     W * L
@@ -38,16 +46,21 @@ averages = LinearMapFunctional([0.5 0.5 0.0; 0.0 0.5 0.5], L)
 difference = [1.0 0.0 -1.0] * L
 ```
 """
-struct LinearMapFunctional{TW <: AbstractMatrix{<:Real}, TL <: AbstractLinearFunctional} <: AbstractLinearFunctional
+struct LinearMapFunctional{TW <: AbstractMatrix{<:Real}, TL <: AbstractLinearFunctional, TR} <: AbstractLinearFunctional
     W::TW
     linfctl::TL
+    rows::TR
 
-    function LinearMapFunctional(W::AbstractMatrix{<:Real}, L::AbstractLinearFunctional)
+    function LinearMapFunctional(W::AbstractMatrix{<:Real}, L::AbstractLinearFunctional, rows::Union{Nothing, MapRows} = nothing)
         Base.require_one_based_indexing(W)
         size(W, 2) == prod(output_shape(L)) || throw(
             DimensionMismatch("map has $(size(W, 2)) columns but functional output has length $(prod(output_shape(L)))")
         )
-        return new{typeof(W), typeof(L)}(W, L)
+        if !isnothing(rows)
+            length(rows.ids) == size(rows.coordinates, 2) == size(W, 1) ||
+                throw(DimensionMismatch("expected one ID and location per output"))
+        end
+        return new{typeof(W), typeof(L), typeof(rows)}(W, L, rows)
     end
 end
 

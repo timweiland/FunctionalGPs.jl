@@ -21,6 +21,10 @@ fg = FunctionalGaussian(f;
 | `δ(x::Real)` | `EvaluationFunctional([x])` | Single-point evaluation |
 | `∂(i::Integer)` | `PartialDerivative((i,))` | First-order partial in 1D — ∂/∂xᵢ |
 | `∫(args...)` | `VectorizedLebesgueIntegral(args...)` | Lebesgue integral over one or more domains |
+| `∫(Ω)` | `QuadratureFunctional(Ω)` | One quadrature sum per mesh entity |
+| `∫(Γ, ∂ₙ; weight = κ)` | `NormalDerivativeIntegral(Γ; weight = κ)` | Weighted normal derivative on each facet or cell boundary |
+
+See [Mesh integration](meshes.md) for the orientation of `∂ₙ` on shared facets.
 
 ## Higher-order and higher-dimensional partials
 

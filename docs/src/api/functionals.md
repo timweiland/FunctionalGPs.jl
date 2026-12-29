@@ -46,7 +46,7 @@ import KernelFunctions: ⊗
 
 a, b = [0.0, 0.1], [1.0, 0.8]
 rays = LineIntegral([(a, b), ([0.2, 1.0], [0.7, 0.0])]; panels = 12)
-average = LineIntegral(a, b; average = true)
+line_average = LineIntegral(a, b; average = true)
 probe = EvaluationFunctional([[0.5, 0.5]])
 k = SqExponentialKernel() ⊗ SqExponentialKernel()
 joint = FunctionalGaussian(GP(k); rays, probe)
@@ -95,6 +95,9 @@ The map preserves the base evaluation's storage and operator support.
 Generic kernels may still assemble a dense matrix over all nodes. See
 [`examples/tomography.jl`](https://github.com/timweiland/FunctionalGPs.jl/blob/main/examples/tomography.jl)
 for a small joint point and ray example using lazy separable factors.
+
+For cell averages, boundary integrals and fluxes on a Ferrite grid, see
+[Mesh integration](meshes.md).
 
 ### Derivative Evaluation
 

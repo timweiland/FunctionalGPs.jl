@@ -94,6 +94,29 @@ post.q    # LazyMvNormal over the integral
 See the [documentation](https://timweiland.github.io/FunctionalGPs.jl/dev/) for
 the full API, more examples, and the trait-based kernel specialisation system.
 
+### Mesh integration
+
+Load Ferrite to build cell averages and fluxes directly from a grid.
+Here we ask how the net outward heat flux of one cell covaries with
+the average temperature of another.
+
+```julia
+using AbstractGPs, FunctionalGPs, FunctionalGPs.Notation
+import Ferrite
+
+grid = Ferrite.generate_grid(Ferrite.Triangle, (3, 2))
+Ω = Cells(grid; order = 3)
+∂Ω = CellBoundaries(grid; order = 3)
+κ(x) = 1 + x[2]^2
+prior = GP(HalfIntegerMaternKernel(3, [0.7, 0.7]))
+fg = FunctionalGaussian(prior; temperature = average(Ω), balance = -∫(∂Ω, ∂ₙ; weight = κ))
+cov(fg, :balance, :temperature)[1, 2]  # one entry of a lazy covariance block
+```
+
+The [diffusion example](examples/ferrite_diffusion.jl) checks every cell
+against a known solution. See [Mesh integration](docs/src/api/meshes.md)
+for named sets, boundary orientation and quadrature accuracy.
+
 ## Related packages
 
 - [AbstractGPs.jl](https://github.com/JuliaGaussianProcesses/AbstractGPs.jl) — base GP interface

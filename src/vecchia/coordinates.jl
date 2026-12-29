@@ -52,6 +52,7 @@ end
 # --- Integral ------------------------------------------------------------------
 
 get_coordinates(L::VectorizedLebesgueIntegral) = _coords_from_domains(L.domains)
+get_coordinates(batch::MeshQuadrature) = batch.rows.coordinates
 
 _midpoint(iv::Interval) = (iv.lower + iv.upper) / 2
 _midpoint(b::BoxDomain) = [(lo + hi) / 2 for (lo, hi) in b.bounds]
@@ -94,7 +95,8 @@ function get_coordinates(L::SumLinearFunctional)
     return first(points)
 end
 
-function get_coordinates(::LinearMapFunctional)
+function get_coordinates(L::LinearMapFunctional)
+    isnothing(L.rows) || return L.rows.coordinates
     throw(ArgumentError("supply vecchia coordinates for each mapped output via coordinates = (; block_name = X)"))
 end
 

@@ -11,8 +11,8 @@ coarsest (`INTEGRAL`) to finest (`DERIVATIVE`).
 
 | Value | Meaning |
 |-------|---------|
-| `INTEGRAL` | Pure Lebesgue integrals over cells / boxes (coarsest). |
-| `FACE_INTEGRAL` | Mixed evaluation × integral (e.g. axis-aligned line integrals). |
+| `INTEGRAL` | Volume integrals and cell averages (coarsest). |
+| `FACE_INTEGRAL` | Mesh facets, cell boundaries and mixed evaluation × integral. |
 | `EVALUATION` | Point evaluation. |
 | `DERIVATIVE` | Composition with a differential operator (finest). |
 | `OTHER` | Anything not recognised. |
@@ -34,6 +34,9 @@ block-ordering for the sparse Cholesky.
 Recognised cases:
 - [`EvaluationFunctional`](@ref) → `EVALUATION`.
 - [`VectorizedLebesgueIntegral`](@ref) → `INTEGRAL`.
+- Mesh integrals and averages → `INTEGRAL` for cells, `FACE_INTEGRAL` for
+  facets and cell boundaries, including normal derivatives.
+- `ScaledLinearFunctional` delegates to the inner functional.
 - [`LinFctlLinFuncOpConcat`](@ref) wrapping a [`PartialDerivative`](@ref) →
   `DERIVATIVE`; otherwise delegates to the inner functional.
 - [`TensorProductFunctional`](@ref) → `FACE_INTEGRAL` if it mixes evaluation
@@ -44,6 +47,8 @@ Unknown types fall back to `OTHER`.
 """
 functional_category(::EvaluationFunctional) = EVALUATION
 functional_category(::VectorizedLebesgueIntegral) = INTEGRAL
+functional_category(L::LinearMapFunctional) = isnothing(L.rows) ? OTHER : L.rows.category
+functional_category(L::ScaledLinearFunctional) = functional_category(L.linfctl)
 
 function functional_category(L::LinFctlLinFuncOpConcat)
     for op in L.linfuncops
