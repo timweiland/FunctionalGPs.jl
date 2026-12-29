@@ -53,3 +53,4 @@ function TriangleIntegral(
     end
     return QuadratureFunctional(rules)
 end
+include("matern_triangle.jl")
