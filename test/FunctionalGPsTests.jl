@@ -44,6 +44,7 @@ include("crosscov/test_tensor_product.jl")
 include("crosscov/test_wendland_integrals.jl")
 include("crosscov/test_radial_integrals.jl")
 include("crosscov/test_se_integrals.jl")
+include("crosscov/test_smooth_facets.jl")
 
 # === Operators ===
 include("operators/test_concatenate.jl")

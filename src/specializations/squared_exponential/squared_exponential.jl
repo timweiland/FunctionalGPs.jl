@@ -6,3 +6,4 @@
 
 include("stationary_spec.jl")
 include("integration.jl")
+include("facets.jl")
