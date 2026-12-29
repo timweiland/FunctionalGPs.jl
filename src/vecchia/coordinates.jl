@@ -54,6 +54,10 @@ end
 get_coordinates(L::VectorizedLebesgueIntegral) = _coords_from_domains(L.domains)
 get_coordinates(batch::MeshQuadrature) = batch.rows.coordinates
 
+function _coords_from_domains(domains::AbstractArray{<:_Facet})
+    return _coords_from_points([sum(d.vertices) / length(d.vertices) for d in vec(domains)])
+end
+
 _midpoint(iv::Interval) = (iv.lower + iv.upper) / 2
 _midpoint(b::BoxDomain) = [(lo + hi) / 2 for (lo, hi) in b.bounds]
 
@@ -137,3 +141,6 @@ function get_coordinates(L::AbstractLinearFunctional)
             "in `vecchia` ordering."
     )
 end
+
+get_coordinates(L::TriangleFlux) = _coords_from_domains([r.face for r in L.domains])
+get_coordinates(L::WeightedIntegral) = _coords_from_domains([r.domain for r in L.domains])

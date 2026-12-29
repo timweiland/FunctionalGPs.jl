@@ -33,7 +33,9 @@ block-ordering for the sparse Cholesky.
 
 Recognised cases:
 - [`EvaluationFunctional`](@ref) → `EVALUATION`.
-- [`VectorizedLebesgueIntegral`](@ref) → `INTEGRAL`.
+- [`VectorizedLebesgueIntegral`](@ref) → `INTEGRAL` for full-dimensional domains.
+- Segment and triangle observations, including weights and fluxes, use
+  `FACE_INTEGRAL` when embedded in a higher-dimensional space.
 - Mesh integrals and averages → `INTEGRAL` for cells, `FACE_INTEGRAL` for
   facets and cell boundaries, including normal derivatives.
 - `ScaledLinearFunctional` delegates to the inner functional.
@@ -47,6 +49,11 @@ Unknown types fall back to `OTHER`.
 """
 functional_category(::EvaluationFunctional) = EVALUATION
 functional_category(::VectorizedLebesgueIntegral) = INTEGRAL
+_facet_category(d::SegmentDomain) = ndims(d) == 1 ? INTEGRAL : FACE_INTEGRAL
+_facet_category(d::TriangleDomain) = ndims(d) == 2 ? INTEGRAL : FACE_INTEGRAL
+functional_category(L::IntegralFunctional{<:_Facet}) = _facet_category(first(L.domains))
+functional_category(L::WeightedIntegral) = _facet_category(only(L.domains).domain)
+functional_category(::TriangleFlux) = FACE_INTEGRAL
 functional_category(L::LinearMapFunctional) = isnothing(L.rows) ? OTHER : L.rows.category
 functional_category(L::ScaledLinearFunctional) = functional_category(L.linfctl)
 

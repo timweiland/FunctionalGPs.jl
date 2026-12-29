@@ -41,6 +41,7 @@ output_shape(op::AbstractLinearFunctional) = op.output_shape
 # Concrete functional types
 include("evaluation.jl")
 include("integral.jl")
+include("facet_observations.jl")
 
 # Arithmetic operations on functionals
 include("scale.jl")

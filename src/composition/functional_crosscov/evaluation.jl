@@ -50,6 +50,5 @@ end
 
 # Apply to IntegralPVCrosscov
 function (ℒ::EvaluationFunctional)(pv::IntegralPVCrosscov)
-    result = kernel_integrate_evaluate(pv.k, pv.domains, ℒ.X)
-    return randvar_arg(pv) == 2 ? result' : result
+    return kernelmatrix(pv, ℒ.X)
 end
