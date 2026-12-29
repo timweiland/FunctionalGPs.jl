@@ -22,6 +22,7 @@ include("domains/test_factorized_box.jl")
 # === Kernels ===
 include("kernels/test_wendland.jl")
 include("kernels/test_compact_kernelmatrix.jl")
+include("kernels/test_compact_facets.jl")
 include("kernels/test_matern_derivative.jl")
 include("kernels/test_native_matern.jl")
 include("kernels/test_native_matern_structure.jl")

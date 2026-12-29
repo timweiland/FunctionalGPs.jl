@@ -109,7 +109,7 @@ WendlandKernel(d::Int, k::Int) = CompactPolynomialKernel(WendlandPolynomial(d, k
 function WendlandKernel(
         d::Int,
         k::Int,
-        lengthscales::Union{Number, AbstractVector{Number}},
+        lengthscales::Union{Number, AbstractVector{<:Number}},
     )
     return CompactPolynomialKernel(WendlandPolynomial(d, k), lengthscales)
 end
