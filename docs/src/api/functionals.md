@@ -338,6 +338,8 @@ EvaluationFunctional
 ```@docs
 VectorizedLebesgueIntegral
 IntegralFunctional
+TriangleFlux
+WeightedIntegral
 QuadratureFunctional
 LineIntegral
 ```
