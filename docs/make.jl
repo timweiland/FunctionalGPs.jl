@@ -19,6 +19,7 @@ makedocs(;
         "API Reference" => [
             "Functionals" => "api/functionals.md",
             "Mesh integration" => "api/meshes.md",
+            "Gridap weak forms" => "api/gridap.md",
             "Notation" => "api/notation.md",
             "Kernels" => "api/kernels.md",
             "Domains" => "api/domains.md",

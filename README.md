@@ -117,6 +117,33 @@ The [diffusion example](examples/ferrite_diffusion.jl) checks every cell
 against a known solution. See [Mesh integration](docs/src/api/meshes.md)
 for named sets, boundary orientation and quadrature accuracy.
 
+### Weak forms with Gridap
+
+Load Gridap to turn a bilinear form and a load into GP observations.
+Each free test function gives one equation. The trial field remains a GP.
+
+```julia
+using Gridap, AbstractGPs, FunctionalGPs
+using FunctionalGPs.Notation: δ  # keep Gridap's ∫
+
+model = CartesianDiscreteModel((0, 1, 0, 1), (8, 8))
+reffe = ReferenceFE(lagrangian, Float64, 1)
+V = TestFESpace(model, reffe; conformity = :H1, dirichlet_tags = "boundary")
+dΩ = Measure(Triangulation(model), 3)
+
+a(u, v) = ∫(∇(v) ⋅ ∇(u)) * dΩ
+l(v) = ∫(v) * dΩ
+L, b = weakform(a, l, V)
+
+prior = GP(HalfIntegerMaternKernel(1, [0.5, 0.5]))
+fg = FunctionalGaussian(prior; weak = L, temperature = δ([[0.5, 0.5]]))
+cov(fg, :weak, :temperature)[1, 1]
+```
+
+The [diffusion example](examples/gridap_diffusion.jl) checks every weak
+equation on a ring. See [Gridap weak forms](docs/src/api/gridap.md) for
+boundary conditions, discontinuous tests and quadrature accuracy.
+
 ## Related packages
 
 - [AbstractGPs.jl](https://github.com/JuliaGaussianProcesses/AbstractGPs.jl) — base GP interface
