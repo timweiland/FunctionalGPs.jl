@@ -4,7 +4,10 @@ module TensorMaternFacets
     using Polynomials: coeffs
     using ..FunctionalGPs: HalfIntegerMaternKernel, NativeAnalyticMaternKernel, _analytic_matern_1d
 
+    using ..FunctionalGPs: DerivativeKernel1D, HalfIntegerMaternDerivativeEvenKernel, HalfIntegerMaternDerivativeOddKernel
+
     include("simplex.jl")
+    include("triangles.jl")
 
     function geometry(k, a, b, x, y, weights; triangle = false)
         factors = map(factor, k.kernels)
@@ -38,15 +41,11 @@ module TensorMaternFacets
         for i in 1:(length(cuts) - 1)
             lo, hi = cuts[i], cuts[i + 1]
             hi > lo || continue
-            lag(j) = unsigned_lag(u[j] .+ (lo, hi) .* v[j])
+            lag(j) = u[j] .+ (lo, hi) .* v[j]
             value += (hi - lo) * simplex(work, factors, lag, (((lo, hi), weight),))
         end
         return len * value
     end
-
-    # Choose one branch over a whole simplex, including any vertices exactly
-    # at a coordinate crossing.
-    unsigned_lag(values) = sum(values) < 0 ? .-values : values
 
     offset(u, v, w, x) = u + v * x[1] + w * x[2]
 
@@ -107,7 +106,7 @@ module TensorMaternFacets
                 det = abs((r[1] - a0[1]) * (s[2] - a0[2]) - (r[2] - a0[2]) * (s[1] - a0[1]))
                 det > 0 || continue
                 vertices = (a0, r, s)
-                lag(j) = unsigned_lag(map(z -> offset(u[j], v[j], w[j], z), vertices))
+                lag(j) = map(z -> offset(u[j], v[j], w[j], z), vertices)
                 weights = ((map(first, vertices), w1), (map(last, vertices), w2))
                 value += det * simplex(work, factors, lag, weights)
             end
@@ -171,4 +170,47 @@ function triangle_point(
     )
     a, b, c = face
     return TensorMaternFacets.polygon(k, a, b, x, c, weight, other_weight; triangle = true)
+end
+
+"""
+    FunctionalGPs.prepare_triangle_pair(k::KernelTensorProduct, left, right)
+
+Cache the geometric partition of two flat triangles, each a tuple of three
+vertices in three dimensions. The plan uses Float64 coordinates and may be
+reused with other tensor Matérn orders, lengthscales and partial derivatives
+on the same pair of triangles. Rebuild the plan when either triangle moves.
+"""
+function prepare_triangle_pair(k::KernelTensorProduct, left::Tuple{Any, Any, Any}, right::Tuple{Any, Any, Any})
+    length(k.kernels) == 3 || throw(DimensionMismatch("expected three kernel factors"))
+    foreach(TensorMaternFacets.factor, k.kernels)
+    return TensorMaternFacets.prepare(left, right)
+end
+
+"""
+    FunctionalGPs.triangle_pair(k::KernelTensorProduct, left, right)
+    FunctionalGPs.triangle_pair(k::KernelTensorProduct, plan)
+
+Covariance of two integrals with respect to physical area on flat triangles
+in three dimensions. Use a scalar half-integer Matérn on each coordinate.
+The integration uses a divergence identity in parameter space followed by
+exact formulas for exponential polynomials on tetrahedra. The signed sum
+can lose accuracy for nearly degenerate faces or very short lengthscales.
+Degenerate triangles have zero measure.
+
+```julia
+using FunctionalGPs, KernelFunctions
+a = ([0.,0.,0.], [1.,0.,0.], [0.,1.,0.])
+b = ([0.,0.,0.], [1.,0.,0.], [0.,0.,1.])
+k = KernelTensorProduct([HalfIntegerMaternKernel(1,0.3) for _ in 1:3])
+plan = FunctionalGPs.prepare_triangle_pair(k,a,b)
+FunctionalGPs.triangle_pair(k,plan)
+dz = PartialDerivative((0,0,1))
+FunctionalGPs.triangle_pair(dz(k;arg=1),plan)
+```
+"""
+function triangle_pair(k::KernelTensorProduct, left::Tuple{Any, Any, Any}, right::Tuple{Any, Any, Any})
+    return TensorMaternFacets.pair(k, TensorMaternFacets.prepare(left, right))
+end
+function triangle_pair(k::KernelTensorProduct, plan::TensorMaternFacets.TrianglePairPlan)
+    return TensorMaternFacets.pair(k, plan)
 end
