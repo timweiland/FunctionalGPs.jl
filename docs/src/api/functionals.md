@@ -34,6 +34,8 @@ intervals = [Interval(0.0, 1.0), Interval(1.0, 2.0)]
 ∫ = IntegralFunctional(Interval(0.0, 1.0))
 ```
 
+For the formulas and their assumptions, see the [kernel integral derivations](../integrals/guide.md).
+
 ### Quadrature and line integrals
 
 Use [`LineIntegral`](@ref) for scalar measurements along arbitrary straight

@@ -32,6 +32,9 @@ kernel_integrate_integrate
 kernel_integrate_evaluate
 ```
 
+[How kernel integrals are evaluated](../integrals/guide.md) covers closed forms,
+reductions to one dimension and quadrature error estimates.
+
 ## Lazy Matrix Types
 
 Specialized kernels return lazy matrix representations that defer computation:
