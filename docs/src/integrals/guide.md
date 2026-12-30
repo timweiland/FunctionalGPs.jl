@@ -66,14 +66,24 @@ missing Jacobians before comparing special functions.
 
 ## Citing a calculation
 
-Cite the particular note, section and package revision alongside the
-primary sources linked at the relevant step. For a permanent source URL,
-open the note under `docs/src/integrals/` on GitHub at the revision used
-and press `y` to pin the commit. For example, a citation can read
-“FunctionalGPs.jl contributors, *Radial Matérn triangle pairs*, section
-‘Coincident triangles’, FunctionalGPs.jl documentation, revision
-`<commit>`, `docs/src/integrals/triangles.md`.” The code and test links
-in these notes point to specific revisions so the comparisons are reproducible.
+Cite the note and section you used alongside the primary sources linked
+at the relevant step. For example, cite “Radial Matérn triangle pairs,
+Coincident triangles” for the overlap formula. This BibTeX entry points
+to the [first edition of these notes](https://github.com/timweiland/FunctionalGPs.jl/tree/c451cae4e99c5b209a03a3d610285577c79e159d/docs/src/integrals).
+
+```bibtex
+@misc{functionalgps_integrals_2026,
+  author = {{FunctionalGPs.jl contributors}},
+  title  = {Kernel integrals in {FunctionalGPs.jl}},
+  year   = {2026},
+  note   = {Mathematical notes, revision c451cae},
+  url    = {https://github.com/timweiland/FunctionalGPs.jl/tree/c451cae4e99c5b209a03a3d610285577c79e159d/docs/src/integrals}
+}
+```
+
+For later revisions, use the corresponding commit and year. On GitHub,
+press `y` on a source page to pin its URL. The code and test links above
+also point to specific revisions.
 
 For general GP background see [Rasmussen and Williams, chapter 4](https://gaussianprocess.org/gpml/chapters/RW4.pdf).
 [Longi et al. (2020)](https://proceedings.mlr.press/v124/longi20a.html)
